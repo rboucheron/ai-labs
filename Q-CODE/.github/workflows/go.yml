@@ -1,0 +1,36 @@
+name: Q-CODE Go CI
+
+on:
+  push:
+    paths:
+      - "Q-CODE/**"
+      - ".github/workflows/q-code-go.yml"
+  pull_request:
+    paths:
+      - "Q-CODE/**"
+      - ".github/workflows/q-code-go.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Q-CODE
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: Q-CODE/go.mod
+      - name: Format check
+        run: |
+          test -z "$(gofmt -l .)"
+      - name: Run tests
+        run: go test ./...
+      - name: Run go vet
+        run: go vet ./...
+      - name: Build
+        run: go build -ldflags="-s -w" -o qcode ./cmd/qcode
