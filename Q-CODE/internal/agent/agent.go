@@ -43,7 +43,7 @@ func (a *Agent) Run(ctx context.Context, input *bufio.Reader, output io.Writer) 
 		}
 		history = append(history, ollama.Message{Role: "user", Content: line})
 		for step := 0; step < 8; step++ {
-			message, err := a.client.Chat(ctx, a.model, history, tools.Definitions(), a.think)
+			var definitions []ollama.Tool\n\t\t\tif a.supportsTools {\n\t\t\t\tdefinitions = tools.Definitions()\n\t\t\t}\n\t\t\tmessage, err := a.client.Chat(ctx, a.model, history, definitions, a.think)
 			if err != nil { fmt.Fprintf(output, "Request failed: %v\n", err); break }
 			history = append(history, message)
 			if len(message.ToolCalls) == 0 {
