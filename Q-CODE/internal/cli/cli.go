@@ -13,6 +13,7 @@ import (
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/catalog"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/config"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/ollama"
+	"github.com/rboucheron/AI-Labs/Q-CODE/internal/memoryguard"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/skills"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/tools"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/ui"
@@ -196,8 +197,22 @@ func runChat(ctx context.Context, args []string) error {
 	if err := client.Available(ctx); err != nil {
 		return fmt.Errorf("%w. Start Ollama with 'ollama serve' and verify OLLAMA_HOST.", err)
 	}
-	if err := ensureModel(ctx, client, *model); err != nil {
+	modelInfo, err := ensureModel(ctx, client, *model)
+	if err != nil {
 		return err
+	}
+	memory, supported, err := memoryguard.Check(ctx, modelInfo.Size)
+	if err != nil {
+		return err
+	}
+	if supported {
+		fmt.Fprintf(os.Stdout, "  %s macOS memory available: %d%% (minimum for %s: %d%%)\n",
+			ui.Muted(os.Stdout, "Memory guard:"), memory.FreePercent, modelInfo.Name, memory.RequiredPercent)
+		if memory.FreePercent < memory.RequiredPercent {
+			return fmt.Errorf("model launch blocked: macOS reports only %d%% free memory; %s requires at least %d%%. Close memory-intensive apps or unload other models with 'qcode purge --runtime'",
+				memory.FreePercent, modelInfo.Name, memory.RequiredPercent)
+		}
+		fmt.Fprintf(os.Stdout, "  %s\n", ui.Success(os.Stdout, "Memory check passed."))
 	}
 
 	supportsTools := true
@@ -207,17 +222,17 @@ func runChat(ctx context.Context, args []string) error {
 	return agent.New(client, *model, executor, *think, systemPrompt, supportsTools).Run(ctx, terminalInput, os.Stdout)
 }
 
-func ensureModel(ctx context.Context, client *ollama.Client, name string) error {
+func ensureModel(ctx context.Context, client *ollama.Client, name string) (ollama.Model, error) {
 	models, err := client.ListModels(ctx)
 	if err != nil {
-		return err
+		return ollama.Model{}, err
 	}
 	for _, model := range models {
-		if model.Name == name {
-			return nil
+		if model.Name == name || model.Name == name+":latest" {
+			return model, nil
 		}
 	}
-	return fmt.Errorf("model %q is not installed; download it with 'ollama pull %s' or select it with 'qcode models'", name, name)
+	return ollama.Model{}, fmt.Errorf("model %q is not installed; download it with 'ollama pull %s' or select it with 'qcode models'", name, name)
 }
 
 func usage() {
