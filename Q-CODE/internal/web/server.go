@@ -178,6 +178,13 @@ func (s *Server) requestApproval(ctx context.Context, prompt string) bool {
 	s.pending = pending
 	s.pendingMu.Unlock()
 
+	defer func() {
+		s.pendingMu.Lock()
+		if s.pending == pending {
+			s.pending = nil
+		}
+		s.pendingMu.Unlock()
+	}()
 	select {
 	case approved := <-pending.result:
 		return approved
