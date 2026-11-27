@@ -4,11 +4,11 @@ on:
   push:
     paths:
       - "Q-CODE/**"
-      - ".github/workflows/q-code-go.yml"
+      - "Q-CODE/.github/workflows/go.yml"
   pull_request:
     paths:
       - "Q-CODE/**"
-      - ".github/workflows/q-code-go.yml"
+      - "Q-CODE/.github/workflows/go.yml"
 
 permissions:
   contents: read
