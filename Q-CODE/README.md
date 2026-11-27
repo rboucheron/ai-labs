@@ -62,7 +62,7 @@ The file tools reject paths outside the workspace, including paths that escape t
 
 ## Skills
 
-Choose a QA workflow by starting a chat and describing the task. The bundled skill prompts are available in `skills/`:
+Load a QA workflow explicitly with `--skill`. The selected prompt is embedded into the binary:
 
 - `playwright.md`
 - `maestro.md`
