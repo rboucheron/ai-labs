@@ -60,6 +60,5 @@ func (a *Agent) Run(ctx context.Context, input *bufio.Reader, output io.Writer) 
 			if step == 7 { fmt.Fprintln(output, "Tool-call limit reached for this turn.") }
 		}
 	}
-	if err := scanner.Err(); err != nil { return fmt.Errorf("read input: %w", err) }
 	return nil
 }
