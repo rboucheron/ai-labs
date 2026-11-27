@@ -60,13 +60,16 @@ type ToolFunction struct {
 	Parameters  map[string]any `json:"parameters"`
 }
 
+const defaultKeepAlive = "1m"
+
 type chatRequest struct {
 	Model    string    `json:"model"`
 	Messages []Message `json:"messages"`
 	Tools    []Tool    `json:"tools,omitempty"`
 	Stream   bool      `json:"stream"`
-	Think    bool      `json:"think,omitempty"`
-	Options  any       `json:"options,omitempty"`
+	Think     bool      `json:"think,omitempty"`
+	KeepAlive string    `json:"keep_alive,omitempty"`
+	Options   any       `json:"options,omitempty"`
 }
 
 type chatResponse struct {
@@ -98,7 +101,7 @@ func (c *Client) ListModels(ctx context.Context) ([]Model, error) {
 
 func (c *Client) Chat(ctx context.Context, model string, messages []Message, tools []Tool, think bool) (Message, error) {
 	payload := chatRequest{
-		Model: model, Messages: messages, Tools: tools, Stream: false, Think: think,
+		Model: model, Messages: messages, Tools: tools, Stream: false, Think: think, KeepAlive: defaultKeepAlive,
 		Options: map[string]any{"num_ctx": 8192, "temperature": 0.2},
 	}
 	data, err := json.Marshal(payload)
@@ -119,7 +122,7 @@ func (c *Client) Chat(ctx context.Context, model string, messages []Message, too
 	return result.Message, nil
 }
 
- 
+
 // DeleteModel removes a model from the Ollama instance configured for this client.
 func (c *Client) DeleteModel(ctx context.Context, name string) error {
 	name = strings.TrimSpace(name)
@@ -146,7 +149,6 @@ func (c *Client) DeleteModel(ctx context.Context, name string) error {
 	}
 	return nil
 }
-
 
 // UnloadModel asks Ollama to unload a model and release its runtime memory,
 // including the model's in-memory KV cache. It does not remove model files.
