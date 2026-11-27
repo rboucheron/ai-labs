@@ -3,6 +3,7 @@ package tools
 import (
 	"bufio"
 	"bytes"
+	"bufio"
 	"fmt"
 	"io/fs"
 	"os"
@@ -18,10 +19,11 @@ type Executor struct {
 	reader *bufio.Reader
 }
 
-func New(root string) (*Executor, error) {
+func New(root string, reader *bufio.Reader) (*Executor, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil { return nil, fmt.Errorf("resolve workspace: %w", err) }
-	return &Executor{root: abs, reader: bufio.NewReader(os.Stdin)}, nil
+	if reader == nil { reader = bufio.NewReader(os.Stdin) }
+	return &Executor{root: abs, reader: reader}, nil
 }
 
 func Definitions() []ollama.Tool {
