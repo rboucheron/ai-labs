@@ -8,16 +8,43 @@ The implementation uses only the Go standard library.
 
 - Go 1.23 or later
 - Ollama installed and running
-- A local chat model (default: `qwen3.5:4b`)
 
-## Install a model
+## Choose a 4B model
+
+Start Ollama, then launch the interactive model selector:
 
 ```sh
-ollama pull qwen3.5:4b
 ollama serve
+./qcode models
 ```
 
-If Ollama is already running as a background service, do not start a second server.
+Q-CODE displays the curated official Ollama Library catalogue, marks models already installed, downloads your selection with progress feedback, and saves it as the default. Use `./qcode models --list` to print the catalogue without selecting a model. Listing works even when Ollama is offline; installed status is then unavailable.
+
+### Chat models
+
+| Model | Focus | Tool calling |
+| --- | --- | --- |
+| `qwen3.5:4b` | Multilingual reasoning, coding, and image input | Yes |
+| `qwen3:4b` | Reasoning, coding, and multilingual chat | Yes |
+| `qwen3-vl:4b` | Vision-language and agent workflows | Yes |
+| `nemotron-3-nano:4b` | Agentic reasoning; 3.5B active parameters in a 30B MoE model | Yes |
+| `bonsai-2:4b` | Efficient ternary-weight multimodal model | Yes |
+| `gemma3:4b` | General chat and image understanding | No |
+| `medgemma1.5:4b` | Medical text and image understanding | No |
+| `translategemma:4b` | Translation across 55 languages | No |
+| `qwen:4b` | Legacy Qwen 1.5 model | No |
+
+### Specialized 4B models
+
+The following official Ollama models are also listed for reference, but cannot be selected as Q-CODE chat models because they return decisions or scores instead of conversational answers:
+
+- `d3:4b`
+- `tev1:4b`
+- `pplx-decider-flash:4b`
+
+The catalogue is a curated snapshot of official Ollama Library entries with an exact `:4b` tag. It does not attempt to index every third-party community fine-tune. Gemma E4B is not included because its Ollama tag is `:e4b`, not `:4b`.
+
+Models without advertised tool calling can still chat, but Q-CODE disables workspace tools for those sessions. You can also use any other model already installed in Ollama with `./qcode chat --model MODEL_NAME`.
 
 ## Build
 
@@ -33,9 +60,11 @@ go build -ldflags="-s -w" -o qcode ./cmd/qcode
 
 ```sh
 ./qcode help
+./qcode models
+./qcode models --list
 ./qcode chat
 ./qcode chat --model qwen3.5:4b --workspace .
-./qcode models
+./qcode chat --skill playwright
 ./qcode config
 ./qcode version
 ```
@@ -46,12 +75,14 @@ Starting Q-CODE does not automatically start, stop, or purge Ollama. This is int
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `QCODE_MODEL` | Default model name | `qwen3.5:4b` |
+| `QCODE_MODEL` | Default model override | Saved model or `qwen3.5:4b` |
 | `OLLAMA_HOST` | Ollama API base URL | `http://127.0.0.1:11434` |
+
+The selected default model is stored in `~/.config/qcode/config.json`. The `QCODE_MODEL` environment variable takes precedence over the saved value.
 
 ## Workspace tools
 
-The model can request the following tools:
+Models with tool-calling support can request:
 
 - `list_files`: list files in the selected workspace.
 - `read_file`: read a workspace file.
@@ -64,9 +95,9 @@ The file tools reject paths outside the workspace, including paths that escape t
 
 Load a QA workflow explicitly with `--skill`. The selected prompt is embedded into the binary:
 
-- `playwright.md`
-- `maestro.md`
-- `triage.md`
+- `./qcode chat --skill playwright`
+- `./qcode chat --skill maestro`
+- `./qcode chat --skill triage`
 
 ## Session commands
 
@@ -78,7 +109,7 @@ Conversation history is not persisted to disk by Q-CODE.
 ## Safety and resource behavior
 
 - Q-CODE connects only to the configured Ollama HTTP endpoint.
-- It does not download models automatically.
+- Models are downloaded only after the user selects one and confirms the download.
 - It does not start or stop the Ollama daemon.
 - It does not delete models, caches, logs, or user data.
 - File writes and shell commands require interactive approval.
