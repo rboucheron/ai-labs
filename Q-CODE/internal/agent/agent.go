@@ -29,8 +29,7 @@ func (a *Agent) Run(ctx context.Context, input *bufio.Reader, output io.Writer) 
 	fmt.Fprintf(output, "Q-CODE ready | Model: %s | Commands: /clear, /exit\n", a.model)
 	for {
 		fmt.Fprint(output, "\nYou > ")
-		line, readErr := input.ReadString('
-')
+		line, readErr := input.ReadString('\n')
 		if readErr != nil && !errors.Is(readErr, io.EOF) { return fmt.Errorf("read input: %w", readErr) }
 		if errors.Is(readErr, io.EOF) && line == "" { break }
 		line = strings.TrimSpace(line)
