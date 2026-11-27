@@ -8,7 +8,7 @@ The implementation uses only the Go standard library.
 
 - Go 1.23 or later
 - Ollama installed and running
-- A local chat model (default: `qwen3.5:4b`)
+- Ollama installed and running; Q-CODE can download a selected model for you
 
 ## Install a model
 
@@ -46,7 +46,7 @@ Starting Q-CODE does not automatically start, stop, or purge Ollama. This is int
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `QCODE_MODEL` | Default model name | `qwen3.5:4b` |
+| `QCODE_MODEL` | Default model override | Saved model or `qwen3.5:4b` |
 | `OLLAMA_HOST` | Ollama API base URL | `http://127.0.0.1:11434` |
 
 ## Workspace tools
@@ -73,7 +73,7 @@ Load a QA workflow explicitly with `--skill`. The selected prompt is embedded in
 - `/clear`: clear conversation history held in memory.
 - `/exit`: exit Q-CODE.
 
-Conversation history is not persisted to disk by Q-CODE.
+Conversation history is not persisted to disk by Q-CODE. The selected default model is stored in `~/.config/qcode/config.json`.
 
 ## Safety and resource behavior
 
