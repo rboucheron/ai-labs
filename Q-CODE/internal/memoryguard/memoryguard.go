@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -45,6 +46,9 @@ func RequiredFreePercent(modelSize int64) int {
 // Check reads the system-wide free-memory percentage on macOS.
 // On other operating systems the guard is not applicable and returns supported=false.
 func Check(ctx context.Context, modelSize int64) (result Result, supported bool, err error) {
+	if runtime.GOOS != "darwin" {
+		return Result{}, false, nil
+	}
 	if modelSize <= 0 {
 		return Result{}, false, fmt.Errorf("cannot apply memory guard: Ollama returned an invalid model size")
 	}
