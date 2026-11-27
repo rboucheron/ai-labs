@@ -102,3 +102,24 @@ func TestChatUsesShortModelKeepAlive(t *testing.T) {
 		t.Fatalf("message content = %q, want ok", message.Content)
 	}
 }
+
+
+func TestListRunningModels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/ps" {
+			t.Errorf("request = %s %s, want GET /api/ps", r.Method, r.URL.Path)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"models":[{"name":"qwen3.5:4b"}]}`))
+	}))
+	defer server.Close()
+
+	models, err := New(server.URL).ListRunningModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListRunningModels() error = %v", err)
+	}
+	if len(models) != 1 || models[0].Name != "qwen3.5:4b" {
+		t.Fatalf("ListRunningModels() = %+v, want one running qwen3.5:4b model", models)
+	}
+}
