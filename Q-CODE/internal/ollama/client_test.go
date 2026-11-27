@@ -73,3 +73,32 @@ func TestUnloadModelRejectsEmptyName(t *testing.T) {
 		t.Fatal("UnloadModel() expected an error for an empty model name")
 	}
 }
+
+
+func TestChatUsesShortModelKeepAlive(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/chat" {
+			t.Errorf("request = %s %s, want POST /api/chat", r.Method, r.URL.Path)
+			return
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		if payload["keep_alive"] != defaultKeepAlive {
+			t.Errorf("keep_alive = %v, want %q", payload["keep_alive"], defaultKeepAlive)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"ok"}}`))
+	}))
+	defer server.Close()
+
+	message, err := New(server.URL).Chat(context.Background(), "qwen3.5:4b", nil, nil, false)
+	if err != nil {
+		t.Fatalf("Chat() error = %v", err)
+	}
+	if message.Content != "ok" {
+		t.Fatalf("message content = %q, want ok", message.Content)
+	}
+}
