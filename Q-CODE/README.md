@@ -132,6 +132,8 @@ Conversation history is not persisted to disk by Q-CODE.
 Cleanup is built into the Go CLI:
 
 ```sh
+./qcode purge --runtime --dry-run
+./qcode purge --runtime
 ./qcode purge --dry-run
 ./qcode purge
 ```
