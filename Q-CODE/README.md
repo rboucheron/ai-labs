@@ -80,6 +80,17 @@ Starting Q-CODE does not automatically start, stop, or purge Ollama. This is int
 
 The selected default model is stored in `~/.config/qcode/config.json`. The `QCODE_MODEL` environment variable takes precedence over the saved value.
 
+## Terminal experience
+
+Q-CODE uses a small, dependency-free terminal UI package for its visual identity:
+
+- A compact ASCII wordmark with a cyan / violet accent palette.
+- Colored status messages, model selection, tool activity, and download progress.
+- A lightweight thinking spinner while Ollama responds.
+- Plain-text fallback when output is redirected, the terminal is dumb, or `NO_COLOR` is set.
+
+The UI is built on the Go standard library and does not require a terminal styling framework.
+
 ## Workspace tools
 
 Models with tool-calling support can request:
