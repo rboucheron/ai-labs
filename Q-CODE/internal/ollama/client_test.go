@@ -11,17 +11,21 @@ import (
 func TestDeleteModel(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {
-			t.Fatalf("method = %s, want DELETE", r.Method)
+			t.Errorf("method = %s, want DELETE", r.Method)
+			return
 		}
 		if r.URL.Path != "/api/delete" {
-			t.Fatalf("path = %s, want /api/delete", r.URL.Path)
+			t.Errorf("path = %s, want /api/delete", r.URL.Path)
+			return
 		}
 		var payload map[string]string
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			t.Fatalf("decode request: %v", err)
+			t.Errorf("decode request: %v", err)
+			return
 		}
 		if payload["name"] != "qwen3.5:4b" {
-			t.Fatalf("model name = %q, want qwen3.5:4b", payload["name"])
+			t.Errorf("model name = %q, want qwen3.5:4b", payload["name"])
+			return
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
