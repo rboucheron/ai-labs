@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bufio"
+	"errors"
 	"context"
 	"fmt"
 	"io"
@@ -23,15 +24,16 @@ func New(client *ollama.Client, model string, executor *tools.Executor, think bo
 	return &Agent{client: client, model: model, tools: executor, think: think, systemPrompt: systemPrompt}
 }
 
-func (a *Agent) Run(ctx context.Context, input io.Reader, output io.Writer) error {
-	scanner := bufio.NewScanner(input)
-	scanner.Buffer(make([]byte, 4096), 1024*1024)
+func (a *Agent) Run(ctx context.Context, input *bufio.Reader, output io.Writer) error {
 	history := []ollama.Message{{Role: "system", Content: a.systemPrompt}}
 	fmt.Fprintf(output, "Q-CODE ready | Model: %s | Commands: /clear, /exit\n", a.model)
 	for {
 		fmt.Fprint(output, "\nYou > ")
-		if !scanner.Scan() { break }
-		line := strings.TrimSpace(scanner.Text())
+		line, readErr := input.ReadString('
+')
+		if readErr != nil && !errors.Is(readErr, io.EOF) { return fmt.Errorf("read input: %w", readErr) }
+		if errors.Is(readErr, io.EOF) && line == "" { break }
+		line = strings.TrimSpace(line)
 		if line == "" { continue }
 		switch line {
 		case "/exit", "/quit": return nil
