@@ -2,12 +2,13 @@
 
 Q-CODE is a lightweight Go CLI for working with local language models through [Ollama](https://ollama.com). It provides a conversational coding and QA assistant with workspace-aware tools and explicit approval for file writes and shell commands.
 
-The implementation uses only the Go standard library.
+The implementation uses only the Go standard library for its CLI and backend. The optional local web interface uses Preact and Vite.
 
 ## Requirements
 
 - Go 1.23 or later
 - Ollama installed and running
+- Node.js and npm (only to build the optional web interface)
 
 ## Choose a 4B model
 
@@ -65,11 +66,38 @@ go build -ldflags="-s -w" -o qcode ./cmd/qcode
 ./qcode chat
 ./qcode chat --model qwen3.5:4b --workspace .
 ./qcode chat --skill playwright
+./qcode web
+./qcode web --addr 127.0.0.1:8080 --workspace .
 ./qcode config
 ./qcode version
 ```
 
-Starting Q-CODE does not automatically start, stop, or purge Ollama. This is intentional: an Ollama daemon may be shared by other applications, and Q-CODE must not terminate a process it does not own. Cleanup is available only through the explicit `qcode purge` command.
+## Local web interface
+
+Q-CODE can expose the same local Ollama agent through a lightweight Preact chat interface. The Go server serves the built frontend and provides the chat API; no Node.js server is needed at runtime.
+
+Build the interface once from the `Q-CODE` directory:
+
+```sh
+cd web
+npm install
+npm run build
+cd ..
+```
+
+Then start Q-CODE from the `Q-CODE` directory:
+
+```sh
+./qcode web
+```
+
+Open [http://127.0.0.1:4173](http://127.0.0.1:4173). The default workspace is the current directory. Use `--workspace PATH` to select another workspace, `--model NAME` to override the configured model, `--think` to enable thinking mode, `--addr HOST:PORT` to change the listening address, or `--web-dir PATH` to select another built frontend directory.
+
+The web interface follows the Foliode chat layout: a centered conversation, restrained message styling, suggestion prompts, a compact composer, and clear loading states. It is built with Preact and has no UI framework dependency.
+
+File writes and shell commands pause the assistant and display an approval card in the conversation. The action only runs after you approve it. Rejecting an action returns a cancellation result to the model. The web server accepts loopback requests only, even if a non-loopback listen address is configured. Conversation history stays in memory and is cleared when the server stops or when you start a new conversation.
+
+The browser interface is local-only. It does not expose a public endpoint and does not add authentication because it is restricted to the local machine. Do not change the loopback protection if you do not understand the security implications.
 
 ## Configuration
 
@@ -77,6 +105,7 @@ Starting Q-CODE does not automatically start, stop, or purge Ollama. This is int
 | --- | --- | --- |
 | `QCODE_MODEL` | Default model override | Saved model or `qwen3.5:4b` |
 | `OLLAMA_HOST` | Ollama API base URL | `http://127.0.0.1:11434` |
+| `QCODE_WEB_DIR` | Optional path to built web assets | `web/dist` |
 
 The selected default model is stored in `~/.config/qcode/config.json`. The `QCODE_MODEL` environment variable takes precedence over the saved value.
 
@@ -143,7 +172,7 @@ Cleanup is built into the Go CLI:
 ./qcode purge
 ```
 
-By default, `purge` unloads models currently loaded in Ollama to release their runtime memory (including the in-memory KV cache), removes every model from the configured Ollama instance, and removes Q-CODE configuration and Q-CODE-specific cache directories. Use `--runtime` to only unload models and release runtime memory, `--models` to remove model files, `--config` or `--cache` to select Q-CODE data, and `--dry-run` to preview. Runtime unloading does not delete model files; chat requests also use a one-minute keep-alive so idle models are unloaded automatically. Removing models affects every application that shares the Ollama instance. Destructive operations require an interactive terminal and the exact confirmation `PURGE`. The command never stops Ollama, deletes Ollama shared cache files or logs, or touches other applications' data or project workspaces. Ollama may recreate runtime memory the next time a model is used.
+By default, `purge` unloads models currently loaded in Ollama to release runtime memory (including the in-memory KV cache), removes every model from the configured Ollama instance, and removes Q-CODE configuration and Q-CODE-specific cache directories. Use `--runtime` to only unload models and release runtime memory, `--models` to remove model files, `--config` or `--cache` to select Q-CODE data, and `--dry-run` to preview. Runtime unloading does not delete model files; chat requests also use a one-minute keep-alive so idle models are unloaded automatically. Removing models affects every application that shares the Ollama instance. Destructive operations require an interactive terminal and the exact confirmation `PURGE`. The command never stops Ollama, deletes Ollama shared cache files or logs, or touches other applications' data or project workspaces. Ollama may recreate runtime memory the next time a model is used.
 
 ## License
 

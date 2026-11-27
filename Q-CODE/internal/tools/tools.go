@@ -14,11 +14,23 @@ import (
 )
 
 type Executor struct {
-	root   string
-	reader *bufio.Reader
+	root     string
+	reader   *bufio.Reader
+	approve  func(string) bool
 }
 
 func New(root string, reader *bufio.Reader) (*Executor, error) {
+	return newExecutor(root, reader, nil)
+}
+
+// NewWithApproval creates an executor whose sensitive operations are approved
+// by the supplied callback. It is intended for non-interactive clients such as
+// the local web interface.
+func NewWithApproval(root string, approve func(string) bool) (*Executor, error) {
+	return newExecutor(root, nil, approve)
+}
+
+func newExecutor(root string, reader *bufio.Reader, approve func(string) bool) (*Executor, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return nil, fmt.Errorf("resolve workspace: %w", err)
@@ -34,10 +46,10 @@ func New(root string, reader *bufio.Reader) (*Executor, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("workspace is not a directory: %s", root)
 	}
-	if reader == nil {
+	if reader == nil && approve == nil {
 		reader = bufio.NewReader(os.Stdin)
 	}
-	return &Executor{root: resolved, reader: reader}, nil
+	return &Executor{root: resolved, reader: reader, approve: approve}, nil
 }
 
 func Definitions() []ollama.Tool {
@@ -55,8 +67,10 @@ func Definitions() []ollama.Tool {
 func (e *Executor) Execute(name string, args map[string]any) string {
 	switch name {
 	case "list_files":
-		dir, _ := args["dir"].(string); if dir == "" { dir = "." }
-		target, err := e.safePath(dir); if err != nil { return err.Error() }
+		dir, _ := args["dir"].(string)
+		if dir == "" { dir = "." }
+		target, err := e.safePath(dir)
+		if err != nil { return err.Error() }
 		var entries []string
 		err = filepath.WalkDir(target, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil { return walkErr }
@@ -68,13 +82,18 @@ func (e *Executor) Execute(name string, args map[string]any) string {
 		if err != nil { return fmt.Sprintf("list files: %v", err) }
 		return strings.Join(entries, "\n")
 	case "read_file":
-		path, _ := args["path"].(string); target, err := e.safePath(path); if err != nil { return err.Error() }
-		data, err := os.ReadFile(target); if err != nil { return fmt.Sprintf("read file: %v", err) }
+		path, _ := args["path"].(string)
+		target, err := e.safePath(path)
+		if err != nil { return err.Error() }
+		data, err := os.ReadFile(target)
+		if err != nil { return fmt.Sprintf("read file: %v", err) }
 		if len(data)>16*1024 { data=data[:16*1024]; return string(data)+"\n[Output truncated at 16 KiB]" }
 		return string(data)
 	case "write_file":
-		path, _ := args["path"].(string); content, _ := args["content"].(string)
-		target, err := e.safePath(path); if err != nil { return err.Error() }
+		path, _ := args["path"].(string)
+		content, _ := args["content"].(string)
+		target, err := e.safePath(path)
+		if err != nil { return err.Error() }
 		if !e.confirm("Write "+fmt.Sprintf("%d bytes to %q",len(content),path)+"?") { return "Action cancelled by user." }
 		if err:=os.MkdirAll(filepath.Dir(target),0755); err!=nil { return fmt.Sprintf("create parent directory: %v",err) }
 		if err:=os.WriteFile(target,[]byte(content),0644); err!=nil { return fmt.Sprintf("write file: %v",err) }
@@ -83,9 +102,13 @@ func (e *Executor) Execute(name string, args map[string]any) string {
 		command, _ := args["command"].(string)
 		if strings.TrimSpace(command)=="" { return "Command cannot be empty." }
 		if !e.confirm("Run command: "+command+"?") { return "Command cancelled by user." }
-		cmd:=exec.Command("sh","-c",command); cmd.Dir=e.root
-		var output bytes.Buffer; cmd.Stdout=&output; cmd.Stderr=&output
-		err:=cmd.Run(); result:=output.String()
+		cmd:=exec.Command("sh","-c",command)
+		cmd.Dir=e.root
+		var output bytes.Buffer
+		cmd.Stdout=&output
+		cmd.Stderr=&output
+		err:=cmd.Run()
+		result:=output.String()
 		if len(result)>12*1024 { result=result[len(result)-12*1024:]+"\n[Output truncated]" }
 		if err!=nil { return fmt.Sprintf("Command failed: %v\n%s",err,result) }
 		return result
@@ -99,7 +122,6 @@ func (e *Executor) safePath(path string) (string,error) {
 	target:=filepath.Join(e.root,filepath.Clean(path))
 	rel,err:=filepath.Rel(e.root,target)
 	if err!=nil || rel==".." || strings.HasPrefix(rel,".."+string(filepath.Separator)) { return "",fmt.Errorf("path is outside the workspace") }
-	// Resolve existing symlinks so a workspace symlink cannot escape the sandbox.
 	probe:=target
 	for {
 		resolved,resolveErr:=filepath.EvalSymlinks(probe)
@@ -116,6 +138,9 @@ func (e *Executor) safePath(path string) (string,error) {
 }
 
 func (e *Executor) confirm(prompt string) bool {
+	if e.approve != nil {
+		return e.approve(prompt)
+	}
 	fmt.Printf("\n[Confirmation required] %s [y/N]: ",prompt)
 	answer,_:=e.reader.ReadString('\n')
 	answer=strings.ToLower(strings.TrimSpace(answer))

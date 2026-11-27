@@ -33,3 +33,13 @@ jobs:
         run: go vet ./...
       - name: Build
         run: go build -ldflags="-s -w" -o qcode ./cmd/qcode
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build local web interface
+        working-directory: Q-CODE/web
+        run: |
+          npm install
+          npm run build
