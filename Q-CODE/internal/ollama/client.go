@@ -182,3 +182,25 @@ func (c *Client) UnloadModel(ctx context.Context, name string) error {
 	}
 	return nil
 }
+
+
+// ListRunningModels returns only models currently loaded in Ollama memory.
+func (c *Client) ListRunningModels(ctx context.Context) ([]Model, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.host+"/api/ps", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("list running Ollama models: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Ollama returned %s while listing running models", resp.Status)
+	}
+	var result tagsResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode running model list: %w", err)
+	}
+	return result.Models, nil
+}
