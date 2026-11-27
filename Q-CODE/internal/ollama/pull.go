@@ -45,16 +45,23 @@ func (c *Client) PullModel(ctx context.Context, name string, progress func(PullP
 	}
 
 	decoder := json.NewDecoder(resp.Body)
+	succeeded := false
 	for {
 		var update PullProgress
 		if err := decoder.Decode(&update); err != nil {
 			if err == io.EOF {
+				if !succeeded {
+					return fmt.Errorf("Ollama ended the download stream for %q before reporting success", name)
+				}
 				return nil
 			}
 			return fmt.Errorf("read download progress for %q: %w", name, err)
 		}
 		if update.Error != "" {
 			return fmt.Errorf("Ollama could not download %q: %s", name, update.Error)
+		}
+		if update.Status == "success" {
+			succeeded = true
 		}
 		if progress != nil {
 			progress(update)
