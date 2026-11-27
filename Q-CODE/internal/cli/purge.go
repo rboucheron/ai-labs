@@ -16,9 +16,9 @@ import (
 
 func runPurge(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("purge", flag.ContinueOnError)
-	models := flags.Bool("models", true, "Remove all models from the configured Ollama instance")
-	configFiles := flags.Bool("config", true, "Remove Q-CODE configuration")
-	cache := flags.Bool("cache", true, "Remove Q-CODE cache directories")
+	models := flags.Bool("models", false, "Remove all models from the configured Ollama instance")
+	configFiles := flags.Bool("config", false, "Remove Q-CODE configuration")
+	cache := flags.Bool("cache", false, "Remove Q-CODE cache directories")
 	dryRun := flags.Bool("dry-run", false, "Preview cleanup without deleting anything")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -26,8 +26,14 @@ func runPurge(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
 	}
-	if !*models && !*configFiles && !*cache {
-		return fmt.Errorf("nothing selected; choose at least one cleanup target")
+	selectedTarget := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "models" || f.Name == "config" || f.Name == "cache" {
+			selectedTarget = true
+		}
+	})
+	if !selectedTarget {
+		*models, *configFiles, *cache = true, true, true
 	}
 
 	home, err := os.UserHomeDir()
