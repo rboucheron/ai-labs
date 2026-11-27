@@ -5,9 +5,11 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/agent"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/catalog"
@@ -17,6 +19,7 @@ import (
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/skills"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/tools"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/ui"
+	webui "github.com/rboucheron/AI-Labs/Q-CODE/internal/web"
 )
 
 const version = "0.2.0"
@@ -28,6 +31,8 @@ func Run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "chat":
 		return runChat(ctx, args[1:])
+	case "web":
+		return runWeb(ctx, args[1:])
 	case "models":
 		return runModels(ctx, args[1:])
 	case "purge":
@@ -222,6 +227,57 @@ func runChat(ctx context.Context, args []string) error {
 	return agent.New(client, *model, executor, *think, systemPrompt, supportsTools).Run(ctx, terminalInput, os.Stdout)
 }
 
+func runWeb(ctx context.Context, args []string) error {
+	cfg := config.Load()
+	flags := flag.NewFlagSet("web", flag.ContinueOnError)
+	model := flags.String("model", cfg.Model, "Ollama model name")
+	think := flags.Bool("think", false, "Enable model thinking mode when supported")
+	workspace := flags.String("workspace", ".", "Workspace directory accessible to the agent")
+	addr := flags.String("addr", "127.0.0.1:4173", "Local HTTP listen address")
+	webDirDefault := os.Getenv("QCODE_WEB_DIR")
+	if webDirDefault == "" {
+		webDirDefault = "web/dist"
+	}
+	webDir := flags.String("web-dir", webDirDefault, "Built Preact frontend directory")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+
+	client := ollama.New(cfg.Host)
+	if err := client.Available(ctx); err != nil {
+		return fmt.Errorf("%w. Start Ollama with 'ollama serve' and verify OLLAMA_HOST.", err)
+	}
+	modelInfo, err := ensureModel(ctx, client, *model)
+	if err != nil {
+		return err
+	}
+	memory, supported, err := memoryguard.Check(ctx, modelInfo.Size)
+	if err != nil {
+		return err
+	}
+	if supported && memory.FreePercent < memory.RequiredPercent {
+		return fmt.Errorf("model launch blocked: macOS reports only %d%% free memory; %s requires at least %d%%. Close memory-intensive apps or unload other models with 'qcode purge --runtime'",
+			memory.FreePercent, modelInfo.Name, memory.RequiredPercent)
+	}
+	supportsTools := true
+	if entry, ok := catalog.Find(*model); ok {
+		supportsTools = entry.SupportsTools
+	}
+	server, err := webui.NewServer(client, *model, *workspace, *think, supportsTools, *webDir)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "%s\n", ui.Success(os.Stdout, "Q-CODE web interface is ready."))
+	fmt.Fprintf(os.Stdout, "  Model: %s\n  Workspace: %s\n  URL: http://%s\n", ui.Accent(os.Stdout, *model), *workspace, *addr)
+	fmt.Fprintf(os.Stdout, "  Press Ctrl+C to stop the local server.\n")
+	httpServer := &http.Server{Addr: *addr, Handler: server.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	err = httpServer.ListenAndServe()
+	if err == http.ErrServerClosed {
+		return nil
+	}
+	return err
+}
+
 func ensureModel(ctx context.Context, client *ollama.Client, name string) (ollama.Model, error) {
 	models, err := client.ListModels(ctx)
 	if err != nil {
@@ -239,6 +295,7 @@ func usage() {
 	ui.Banner(os.Stdout, version)
 	fmt.Fprintf(os.Stdout, "%s\n", ui.Strong(os.Stdout, "Usage"))
 	fmt.Println("  qcode [chat] [--model NAME] [--think] [--workspace PATH] [--skill NAME]")
+	fmt.Println("  qcode web [--model NAME] [--think] [--workspace PATH] [--addr HOST:PORT] [--web-dir PATH]")
 	fmt.Println("  qcode models [--list]")
 	fmt.Println("  qcode purge [--runtime] [--models] [--config] [--cache] [--dry-run]")
 	fmt.Println("  qcode config")
@@ -248,8 +305,9 @@ func usage() {
 	fmt.Println("  qcode models         Interactively choose and optionally download a 4B model")
 	fmt.Println("  qcode models --list  List the curated Ollama 4B catalogue")
 	fmt.Println("  qcode purge          Unload model memory and optionally remove models/Q-CODE data (requires PURGE confirmation)")
-	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Skills:")+" playwright, maestro, triage")
+	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Skills:")+ " playwright, maestro, triage")
 	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Environment"))
 	fmt.Println("  QCODE_MODEL   Default model override (default: " + config.DefaultModel + ")")
 	fmt.Println("  OLLAMA_HOST   Ollama API URL (default: " + config.DefaultHost + ")")
+	fmt.Println("  QCODE_WEB_DIR Optional path to built web assets (default: web/dist)")
 }
