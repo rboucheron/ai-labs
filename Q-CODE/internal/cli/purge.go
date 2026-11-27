@@ -77,7 +77,7 @@ func runPurge(ctx context.Context, args []string) error {
 
 	ui.Section(os.Stdout, "Q-CODE cleanup")
 	if *runtime {
-		fmt.Fprintf(os.Stdout, "  %s Unload %d installed model(s) and release Ollama runtime/KV cache memory\n", ui.Warning(os.Stdout, "•"), len(running))
+		fmt.Fprintf(os.Stdout, "  %s Unload %d running model(s) and release Ollama runtime/KV cache memory\n", ui.Warning(os.Stdout, "•"), len(running))
 	}
 	if *models {
 		fmt.Fprintf(os.Stdout, "  %s Remove %d Ollama model(s) from %s\n", ui.Warning(os.Stdout, "•"), len(installed), config.Load().Host)
@@ -115,7 +115,7 @@ func runPurge(ctx context.Context, args []string) error {
 	}
 
 	if *runtime {
-		for _, model := range installed {
+		for _, model := range running {
 			fmt.Fprintf(os.Stdout, "Unloading Ollama model %s...\n", model.Name)
 			if err := client.UnloadModel(ctx, model.Name); err != nil {
 				return fmt.Errorf("unload model %q: %w", model.Name, err)
