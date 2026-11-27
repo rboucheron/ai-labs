@@ -135,7 +135,7 @@ Cleanup is built into the Go CLI:
 ./qcode purge
 ```
 
-By default, `purge` targets every model on the configured Ollama instance, the Q-CODE configuration directory, and Q-CODE-specific cache directories. Use `--models`, `--config`, or `--cache` to select individual targets, and `--dry-run` to preview. Destructive operations require an interactive terminal and the exact confirmation `PURGE`. Removing Ollama models affects every application that shares that Ollama instance. The command never stops Ollama, deletes its shared cache or logs, or touches other applications' data or project workspaces.
+By default, `purge` unloads every installed model to release its runtime memory (including the in-memory KV cache), removes every model from the configured Ollama instance, and removes Q-CODE configuration and Q-CODE-specific cache directories. Use `--runtime` to only unload models and release runtime memory, `--models` to remove model files, `--config` or `--cache` to select Q-CODE data, and `--dry-run` to preview. Runtime unloading does not delete model files; removing models affects every application that shares the Ollama instance. Destructive operations require an interactive terminal and the exact confirmation `PURGE`. The command never stops Ollama, deletes Ollama shared cache files or logs, or touches other applications' data or project workspaces. Ollama may recreate runtime memory the next time a model is used.
 
 ## License
 
