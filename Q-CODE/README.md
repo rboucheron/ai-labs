@@ -69,7 +69,7 @@ go build -ldflags="-s -w" -o qcode ./cmd/qcode
 ./qcode version
 ```
 
-Starting Q-CODE does not automatically start, stop, or purge Ollama. This is intentional: an Ollama daemon may be shared by other applications, and Q-CODE must not terminate a process it does not own.
+Starting Q-CODE does not automatically start, stop, or purge Ollama. This is intentional: an Ollama daemon may be shared by other applications, and Q-CODE must not terminate a process it does not own. Cleanup is available only through the explicit `qcode purge` command.
 
 ## Configuration
 
@@ -122,9 +122,28 @@ Conversation history is not persisted to disk by Q-CODE.
 - Q-CODE connects only to the configured Ollama HTTP endpoint.
 - Models are downloaded only after the user selects one and confirms the download.
 - It does not start or stop the Ollama daemon.
-- It does not delete models, caches, logs, or user data.
+- The Q-CODE CLI does not automatically delete models or user data. The explicit `qcode purge` command can remove Ollama models and Q-CODE-specific configuration/cache directories after confirmation.
 - File writes and shell commands require interactive approval.
 - The model context window is capped at 8,192 tokens by default.
+- Chat requests use a one-minute Ollama keep-alive, so an idle model is unloaded automatically instead of occupying memory indefinitely.
+- On macOS, Q-CODE checks `memory_pressure -Q` before launching a model. It requires at least 40% system-wide free memory for models up to 4 GiB, then adds 5 percentage points for each additional 4 GiB of model weights (capped at 95%). If the reading is below the model-specific threshold, Q-CODE refuses to start the chat.
+
+## macOS memory guard
+
+Before starting a chat, Q-CODE reads the system-wide free-memory percentage from macOS `memory_pressure -Q`. Models up to 4 GiB require at least 40% free memory. For each additional 4 GiB of model size, the required margin increases by 5 percentage points, up to 95%. If the check cannot be run or parsed, Q-CODE fails closed rather than launching a model without a reliable reading. This check is macOS-only; other operating systems are unaffected.
+
+## Cleanup
+
+Cleanup is built into the Go CLI:
+
+```sh
+./qcode purge --runtime --dry-run
+./qcode purge --runtime
+./qcode purge --dry-run
+./qcode purge
+```
+
+By default, `purge` unloads models currently loaded in Ollama to release their runtime memory (including the in-memory KV cache), removes every model from the configured Ollama instance, and removes Q-CODE configuration and Q-CODE-specific cache directories. Use `--runtime` to only unload models and release runtime memory, `--models` to remove model files, `--config` or `--cache` to select Q-CODE data, and `--dry-run` to preview. Runtime unloading does not delete model files; chat requests also use a one-minute keep-alive so idle models are unloaded automatically. Removing models affects every application that shares the Ollama instance. Destructive operations require an interactive terminal and the exact confirmation `PURGE`. The command never stops Ollama, deletes Ollama shared cache files or logs, or touches other applications' data or project workspaces. Ollama may recreate runtime memory the next time a model is used.
 
 ## License
 
