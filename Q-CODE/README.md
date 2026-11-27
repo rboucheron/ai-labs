@@ -126,6 +126,11 @@ Conversation history is not persisted to disk by Q-CODE.
 - File writes and shell commands require interactive approval.
 - The model context window is capped at 8,192 tokens by default.
 - Chat requests use a one-minute Ollama keep-alive, so an idle model is unloaded automatically instead of occupying memory indefinitely.
+- On macOS, Q-CODE checks `memory_pressure -Q` before launching a model. It requires at least 40% system-wide free memory for models up to 4 GiB, then adds 5 percentage points for each additional 4 GiB of model weights (capped at 95%). If the reading is below the model-specific threshold, Q-CODE refuses to start the chat.
+
+## macOS memory guard
+
+Before starting a chat, Q-CODE reads the system-wide free-memory percentage from macOS `memory_pressure -Q`. Models up to 4 GiB require at least 40% free memory. For each additional 4 GiB of model size, the required margin increases by 5 percentage points, up to 95%. If the check cannot be run or parsed, Q-CODE fails closed rather than launching a model without a reliable reading. This check is macOS-only; other operating systems are unaffected.
 
 ## Cleanup
 
