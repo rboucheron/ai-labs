@@ -17,6 +17,7 @@ import (
 func runPurge(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("purge", flag.ContinueOnError)
 	models := flags.Bool("models", false, "Remove all models from the configured Ollama instance")
+	runtime := flags.Bool("runtime", false, "Unload running models and release Ollama runtime memory")
 	configFiles := flags.Bool("config", false, "Remove Q-CODE configuration")
 	cache := flags.Bool("cache", false, "Remove Q-CODE cache directories")
 	dryRun := flags.Bool("dry-run", false, "Preview cleanup without deleting anything")
@@ -26,14 +27,16 @@ func runPurge(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
 	}
+
 	selectedTarget := false
 	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "models" || f.Name == "config" || f.Name == "cache" {
+		switch f.Name {
+		case "models", "runtime", "config", "cache":
 			selectedTarget = true
 		}
 	})
 	if !selectedTarget {
-		*models, *configFiles, *cache = true, true, true
+		*models, *runtime, *configFiles, *cache = true, true, true, true
 	}
 
 	home, err := os.UserHomeDir()
@@ -51,11 +54,11 @@ func runPurge(ctx context.Context, args []string) error {
 
 	var client *ollama.Client
 	var installed []ollama.Model
-	if *models {
+	if *models || *runtime {
 		cfg := config.Load()
 		client = ollama.New(cfg.Host)
 		if err := client.Available(ctx); err != nil {
-			return fmt.Errorf("connect to Ollama before removing models: %w", err)
+			return fmt.Errorf("connect to Ollama before cleaning model runtime or models: %w", err)
 		}
 		installed, err = client.ListModels(ctx)
 		if err != nil {
@@ -64,8 +67,11 @@ func runPurge(ctx context.Context, args []string) error {
 	}
 
 	ui.Section(os.Stdout, "Q-CODE cleanup")
+	if *runtime {
+		fmt.Fprintf(os.Stdout, "  %s Unload %d installed model(s) and release Ollama runtime/KV cache memory\n", ui.Warning(os.Stdout, "•"), len(installed))
+	}
 	if *models {
-		fmt.Fprintf(os.Stdout, "  %s %d Ollama model(s) from %s\n", ui.Warning(os.Stdout, "•"), len(installed), config.Load().Host)
+		fmt.Fprintf(os.Stdout, "  %s Remove %d Ollama model(s) from %s\n", ui.Warning(os.Stdout, "•"), len(installed), config.Load().Host)
 		for _, model := range installed {
 			fmt.Fprintf(os.Stdout, "      - %s\n", model.Name)
 		}
@@ -78,14 +84,14 @@ func runPurge(ctx context.Context, args []string) error {
 			fmt.Fprintf(os.Stdout, "  %s %s\n", ui.Warning(os.Stdout, "•"), dir)
 		}
 	}
-	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Muted(os.Stdout, "Ollama will not be stopped. Its shared cache, logs, other applications' data, and project workspaces are not touched."))
+	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Muted(os.Stdout, "Ollama stays running. Runtime unloading releases model memory; model files are only removed with --models. Shared Ollama files, logs, other applications' data, and project workspaces are not touched."))
 
 	if *dryRun {
-		fmt.Fprintf(os.Stdout, "%s\n", ui.Success(os.Stdout, "Dry run: nothing was removed."))
+		fmt.Fprintf(os.Stdout, "%s\n", ui.Success(os.Stdout, "Dry run: nothing was changed."))
 		return nil
 	}
 	if !isTerminal(os.Stdin) {
-		return fmt.Errorf("refusing to delete without an interactive terminal")
+		return fmt.Errorf("refusing to clean up without an interactive terminal")
 	}
 
 	reader := bufio.NewReader(os.Stdin)
@@ -99,10 +105,20 @@ func runPurge(ctx context.Context, args []string) error {
 		return nil
 	}
 
-	for _, model := range installed {
-		fmt.Fprintf(os.Stdout, "Removing Ollama model %s...\n", model.Name)
-		if err := client.DeleteModel(ctx, model.Name); err != nil {
-			return fmt.Errorf("remove model %q: %w", model.Name, err)
+	if *runtime {
+		for _, model := range installed {
+			fmt.Fprintf(os.Stdout, "Unloading Ollama model %s...\n", model.Name)
+			if err := client.UnloadModel(ctx, model.Name); err != nil {
+				return fmt.Errorf("unload model %q: %w", model.Name, err)
+			}
+		}
+	}
+	if *models {
+		for _, model := range installed {
+			fmt.Fprintf(os.Stdout, "Removing Ollama model %s...\n", model.Name)
+			if err := client.DeleteModel(ctx, model.Name); err != nil {
+				return fmt.Errorf("remove model %q: %w", model.Name, err)
+			}
 		}
 	}
 	if *configFiles {
