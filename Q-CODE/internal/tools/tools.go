@@ -20,9 +20,24 @@ type Executor struct {
 
 func New(root string, reader *bufio.Reader) (*Executor, error) {
 	abs, err := filepath.Abs(root)
-	if err != nil { return nil, fmt.Errorf("resolve workspace: %w", err) }
-	if reader == nil { reader = bufio.NewReader(os.Stdin) }
-	return &Executor{root: abs, reader: reader}, nil
+	if err != nil {
+		return nil, fmt.Errorf("resolve workspace: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, fmt.Errorf("resolve workspace symlinks: %w", err)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("inspect workspace: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("workspace is not a directory: %s", root)
+	}
+	if reader == nil {
+		reader = bufio.NewReader(os.Stdin)
+	}
+	return &Executor{root: resolved, reader: reader}, nil
 }
 
 func Definitions() []ollama.Tool {
