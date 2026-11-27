@@ -69,7 +69,7 @@ go build -ldflags="-s -w" -o qcode ./cmd/qcode
 ./qcode version
 ```
 
-Starting Q-CODE does not automatically start, stop, or purge Ollama. This is intentional: an Ollama daemon may be shared by other applications, and Q-CODE must not terminate a process it does not own.
+Starting Q-CODE does not automatically start, stop, or purge Ollama. This is intentional: an Ollama daemon may be shared by other applications, and Q-CODE must not terminate a process it does not own. Cleanup is available only through the separate, explicitly invoked script described below.
 
 ## Configuration
 
@@ -122,10 +122,10 @@ Conversation history is not persisted to disk by Q-CODE.
 - Q-CODE connects only to the configured Ollama HTTP endpoint.
 - Models are downloaded only after the user selects one and confirms the download.
 - It does not start or stop the Ollama daemon.
-- It does not delete models, caches, logs, or user data.
+- The Q-CODE CLI does not delete models, caches, logs, or user data. The optional cleanup script requires explicit confirmation.
 - File writes and shell commands require interactive approval.
 - The model context window is capped at 8,192 tokens by default.
 
-## License
+## Cleanup\n\nThe optional cleanup script can remove installed Ollama models and/or Q-CODE-specific configuration and cache directories. Run it from this directory:\n\n```sh\nchmod +x ./scripts/purge.sh\n./scripts/purge.sh\n```\n\nThe interactive menu lets you choose what to remove. You can also use `--models`, `--config`, `--cache`, or `--all`; `--dry-run` previews the selected cleanup. Destructive operations require an interactive confirmation. The script never stops Ollama, deletes Ollama's shared cache, touches other applications' data, or removes workspaces and project files. Removing models affects every application that uses the same Ollama installation.\n\n## License
 
 See the repository license, if present.
