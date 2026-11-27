@@ -14,12 +14,14 @@ import (
 type Client struct {
 	host       string
 	httpClient *http.Client
+	pullClient *http.Client
 }
 
 func New(host string) *Client {
 	return &Client{
 		host: strings.TrimRight(host, "/"),
 		httpClient: &http.Client{Timeout: 3 * time.Minute},
+		pullClient: &http.Client{Timeout: 45 * time.Minute},
 	}
 }
 
