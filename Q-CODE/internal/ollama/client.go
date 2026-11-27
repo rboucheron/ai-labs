@@ -118,3 +118,31 @@ func (c *Client) Chat(ctx context.Context, model string, messages []Message, too
 	if result.Error != "" { return Message{}, fmt.Errorf("Ollama: %s", result.Error) }
 	return result.Message, nil
 }
+
+ 
+// DeleteModel removes a model from the Ollama instance configured for this client.
+func (c *Client) DeleteModel(ctx context.Context, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("model name cannot be empty")
+	}
+	payload, err := json.Marshal(map[string]string{"name": name})
+	if err != nil {
+		return fmt.Errorf("encode model deletion request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.host+"/api/delete", bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("create model deletion request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("delete Ollama model %q: %w", name, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("Ollama returned %s while deleting %q: %s", resp.Status, name, strings.TrimSpace(string(body)))
+	}
+	return nil
+}
