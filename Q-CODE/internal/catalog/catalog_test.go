@@ -13,6 +13,19 @@ func TestAllContainsOnly4BModelTags(t *testing.T) {
 	}
 }
 
+func TestChatModelsExcludeDecisionOnlyModels(t *testing.T) {
+	for _, model := range ChatModels() {
+		if !model.ChatCompatible {
+			t.Errorf("model %q must be chat compatible", model.Name)
+		}
+	}
+	for _, model := range SpecializedModels() {
+		if model.ChatCompatible {
+			t.Errorf("specialized model %q must not be chat compatible", model.Name)
+		}
+	}
+}
+
 func TestFind(t *testing.T) {
 	model, ok := Find("qwen3.5:4b")
 	if !ok {
@@ -20,6 +33,9 @@ func TestFind(t *testing.T) {
 	}
 	if !model.SupportsTools {
 		t.Fatal("qwen3.5:4b should advertise tool support")
+	}
+	if model, ok := Find("d3:4b"); !ok || model.ChatCompatible {
+		t.Fatal("d3:4b should be listed as a non-chat decision model")
 	}
 	if _, ok := Find("qwen3:8b"); ok {
 		t.Fatal("unexpected non-4B model in the catalogue")
