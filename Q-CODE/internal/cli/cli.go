@@ -53,21 +53,20 @@ func runModels(ctx context.Context, args []string) error {
 
 	cfg := config.Load()
 	client := ollama.New(cfg.Host)
-	if err := client.Available(ctx); err != nil {
-		return fmt.Errorf("%w. Start Ollama with 'ollama serve' and verify OLLAMA_HOST.", err)
-	}
 	var installed []ollama.Model
 	if err := client.Available(ctx); err != nil {
 		if !*listOnly {
 			return fmt.Errorf("%w. Start Ollama with 'ollama serve' to select or download a model.", err)
 		}
-		fmt.Printf("Ollama is unavailable; installed status cannot be checked: %v\\n\\n", err)
+		fmt.Printf("Ollama is unavailable; installed status cannot be checked: %v\n\n", err)
 	} else {
+		var err error
 		installed, err = client.ListModels(ctx)
 		if err != nil {
 			return err
 		}
 	}
+
 	entries := catalog.ChatModels()
 	printModelCatalogue(entries, installed, cfg.Model)
 	if *listOnly {
@@ -131,7 +130,7 @@ func runModels(ctx context.Context, args []string) error {
 }
 
 func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, current string) {
-	fmt.Println("Available 4B models in the Ollama Library")
+	fmt.Println("Available 4B chat models in the Ollama Library")
 	fmt.Println()
 	for index, model := range entries {
 		status := "not installed"
@@ -150,9 +149,9 @@ func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, curr
 	fmt.Println("* Current default model")
 	fmt.Println("The selectable catalogue contains official Ollama chat models with an exact :4b tag.")
 	specialized := catalog.SpecializedModels()
-	fmt.Println("\\nSpecialized 4B models not selectable for chat:")
+	fmt.Println("\nSpecialized 4B models not selectable for chat:")
 	for _, model := range specialized {
-		fmt.Printf("  %-28s %s\\n", model.Name, model.Description)
+		fmt.Printf("  %-28s %s\n", model.Name, model.Description)
 	}
 }
 
