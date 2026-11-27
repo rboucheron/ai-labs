@@ -74,6 +74,10 @@ func (a *Agent) Run(ctx context.Context, input *bufio.Reader, output io.Writer) 
 				break
 			}
 			history = append(history, message)
+			if len(message.ToolCalls) > 0 && !a.supportsTools {
+				fmt.Fprintln(output, "The selected model returned a tool call even though tool use is disabled. The request was not executed.")
+				break
+			}
 			if len(message.ToolCalls) == 0 {
 				fmt.Fprintf(output, "\n%s\n", message.Content)
 				break
