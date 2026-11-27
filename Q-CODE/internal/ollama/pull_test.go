@@ -50,3 +50,15 @@ func TestPullModelReturnsRegistryError(t *testing.T) {
 		t.Fatalf("expected model registry error, got %v", err)
 	}
 }
+
+func TestPullModelRejectsIncompleteStream(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintln(w, `{"status":"downloading","completed":50,"total":100}`)
+	}))
+	defer server.Close()
+
+	err := New(server.URL).PullModel(context.Background(), "qwen3:4b", nil)
+	if err == nil || !strings.Contains(err.Error(), "before reporting success") {
+		t.Fatalf("expected incomplete download error, got %v", err)
+	}
+}
