@@ -54,21 +54,30 @@ func runPurge(ctx context.Context, args []string) error {
 
 	var client *ollama.Client
 	var installed []ollama.Model
+	var running []ollama.Model
 	if *models || *runtime {
 		cfg := config.Load()
 		client = ollama.New(cfg.Host)
 		if err := client.Available(ctx); err != nil {
 			return fmt.Errorf("connect to Ollama before cleaning model runtime or models: %w", err)
 		}
-		installed, err = client.ListModels(ctx)
-		if err != nil {
-			return err
+		if *models {
+			installed, err = client.ListModels(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		if *runtime {
+			running, err = client.ListRunningModels(ctx)
+			if err != nil {
+				return err
+			}
 		}
 	}
 
 	ui.Section(os.Stdout, "Q-CODE cleanup")
 	if *runtime {
-		fmt.Fprintf(os.Stdout, "  %s Unload %d installed model(s) and release Ollama runtime/KV cache memory\n", ui.Warning(os.Stdout, "•"), len(installed))
+		fmt.Fprintf(os.Stdout, "  %s Unload %d installed model(s) and release Ollama runtime/KV cache memory\n", ui.Warning(os.Stdout, "•"), len(running))
 	}
 	if *models {
 		fmt.Fprintf(os.Stdout, "  %s Remove %d Ollama model(s) from %s\n", ui.Warning(os.Stdout, "•"), len(installed), config.Load().Host)
