@@ -125,6 +125,7 @@ Conversation history is not persisted to disk by Q-CODE.
 - The Q-CODE CLI does not automatically delete models or user data. The explicit `qcode purge` command can remove Ollama models and Q-CODE-specific configuration/cache directories after confirmation.
 - File writes and shell commands require interactive approval.
 - The model context window is capped at 8,192 tokens by default.
+- Chat requests use a one-minute Ollama keep-alive, so an idle model is unloaded automatically instead of occupying memory indefinitely.
 
 ## Cleanup
 
@@ -135,7 +136,7 @@ Cleanup is built into the Go CLI:
 ./qcode purge
 ```
 
-By default, `purge` unloads every installed model to release its runtime memory (including the in-memory KV cache), removes every model from the configured Ollama instance, and removes Q-CODE configuration and Q-CODE-specific cache directories. Use `--runtime` to only unload models and release runtime memory, `--models` to remove model files, `--config` or `--cache` to select Q-CODE data, and `--dry-run` to preview. Runtime unloading does not delete model files; removing models affects every application that shares the Ollama instance. Destructive operations require an interactive terminal and the exact confirmation `PURGE`. The command never stops Ollama, deletes Ollama shared cache files or logs, or touches other applications' data or project workspaces. Ollama may recreate runtime memory the next time a model is used.
+By default, `purge` unloads every installed model to release its runtime memory (including the in-memory KV cache), removes every model from the configured Ollama instance, and removes Q-CODE configuration and Q-CODE-specific cache directories. Use `--runtime` to only unload models and release runtime memory, `--models` to remove model files, `--config` or `--cache` to select Q-CODE data, and `--dry-run` to preview. Runtime unloading does not delete model files; chat requests also use a one-minute keep-alive so idle models are unloaded automatically. Removing models affects every application that shares the Ollama instance. Destructive operations require an interactive terminal and the exact confirmation `PURGE`. The command never stops Ollama, deletes Ollama shared cache files or logs, or touches other applications' data or project workspaces. Ollama may recreate runtime memory the next time a model is used.
 
 ## License
 
