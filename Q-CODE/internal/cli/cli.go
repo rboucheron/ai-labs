@@ -15,6 +15,7 @@ import (
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/ollama"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/skills"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/tools"
+	"github.com/rboucheron/AI-Labs/Q-CODE/internal/ui"
 )
 
 const version = "0.2.0"
@@ -30,10 +31,11 @@ func Run(ctx context.Context, args []string) error {
 		return runModels(ctx, args[1:])
 	case "config":
 		cfg := config.Load()
-		fmt.Printf("Model: %s\nOllama host: %s\n", cfg.Model, cfg.Host)
+		ui.Section(os.Stdout, "Configuration")
+		fmt.Printf("  %-14s %s\n  %-14s %s\n", ui.Muted(os.Stdout, "Model"), ui.Accent(os.Stdout, cfg.Model), ui.Muted(os.Stdout, "Ollama host"), cfg.Host)
 		return nil
 	case "version":
-		fmt.Println("qcode", version)
+		fmt.Printf("%s %s\n", ui.Accent(os.Stdout, "Q-CODE"), version)
 		return nil
 	case "help", "-h", "--help":
 		usage()
@@ -58,7 +60,7 @@ func runModels(ctx context.Context, args []string) error {
 		if !*listOnly {
 			return fmt.Errorf("%w. Start Ollama with 'ollama serve' to select or download a model.", err)
 		}
-		fmt.Printf("Ollama is unavailable; installed status cannot be checked: %v\n\n", err)
+		fmt.Fprintf(os.Stdout, "%s %v\n\n", ui.Warning(os.Stdout, "Ollama unavailable:"), err)
 	} else {
 		var err error
 		installed, err = client.ListModels(ctx)
@@ -67,6 +69,7 @@ func runModels(ctx context.Context, args []string) error {
 		}
 	}
 
+	ui.Banner(os.Stdout, version)
 	entries := catalog.ChatModels()
 	printModelCatalogue(entries, installed, cfg.Model)
 	if *listOnly {
@@ -74,14 +77,14 @@ func runModels(ctx context.Context, args []string) error {
 	}
 
 	reader := bufio.NewReader(os.Stdin)
-	fmt.Printf("\nSelect a model [1-%d] or press Enter to cancel: ", len(entries))
+	ui.Prompt(os.Stdout, fmt.Sprintf("Select a model [1-%d] (Enter to cancel) ›", len(entries)))
 	line, err := reader.ReadString('\n')
 	if err != nil && line == "" {
 		return fmt.Errorf("read model selection: %w", err)
 	}
 	line = strings.TrimSpace(line)
 	if line == "" || strings.EqualFold(line, "q") {
-		fmt.Println("Model selection cancelled.")
+		fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Selection cancelled."))
 		return nil
 	}
 	choice, err := strconv.Atoi(line)
@@ -91,67 +94,65 @@ func runModels(ctx context.Context, args []string) error {
 
 	selected := entries[choice-1]
 	if !isInstalled(installed, selected.Name) {
-		fmt.Printf("\nModel %s is not installed. Download it now? [Y/n]: ", selected.Name)
+		ui.Prompt(os.Stdout, fmt.Sprintf("%s is not installed. Download it? [Y/n] ›", selected.Name))
 		answer, readErr := reader.ReadString('\n')
 		if readErr != nil && answer == "" {
 			return fmt.Errorf("read download confirmation: %w", readErr)
 		}
 		answer = strings.ToLower(strings.TrimSpace(answer))
 		if answer != "" && answer != "y" && answer != "yes" {
-			fmt.Println("Download cancelled. The default model was not changed.")
+			fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Download cancelled. Default model unchanged."))
 			return nil
 		}
-		fmt.Printf("\nDownloading %s...\n", selected.Name)
+		fmt.Fprintf(os.Stdout, "\n%s\n", ui.Accent(os.Stdout, "Downloading "+selected.Name))
 		if err := client.PullModel(ctx, selected.Name, func(progress ollama.PullProgress) {
 			if progress.Total > 0 {
 				percent := float64(progress.Completed) / float64(progress.Total) * 100
-				fmt.Printf("\r%-28s %6.1f%%", progress.Status, percent)
+				ui.Progress(os.Stdout, progress.Status, percent)
 			} else {
-				fmt.Printf("\r%s", progress.Status)
+				fmt.Fprintf(os.Stdout, "\r%s", ui.Muted(os.Stdout, progress.Status))
 			}
 		}); err != nil {
-			fmt.Println()
+			fmt.Fprintln(os.Stdout)
 			return err
 		}
-		fmt.Println("\nDownload completed.")
+		fmt.Fprintf(os.Stdout, "\n%s\n", ui.Success(os.Stdout, "Download completed."))
 	}
 
 	if err := config.SaveModel(selected.Name); err != nil {
 		return err
 	}
-	fmt.Printf("Default model set to %s. Run 'qcode chat' to start.\n", selected.Name)
+	fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Default model set to"), ui.Accent(os.Stdout, selected.Name))
+	fmt.Fprintf(os.Stdout, "  Run %s to start chatting.\n", ui.Strong(os.Stdout, "qcode chat"))
 	if !selected.SupportsTools {
-		fmt.Println("Note: this model does not advertise tool calling. Q-CODE will use chat-only mode.")
+		fmt.Fprintf(os.Stdout, "%s\n", ui.Warning(os.Stdout, "This model does not advertise tool calling; chat-only mode will be used."))
 	}
 	if os.Getenv("QCODE_MODEL") != "" {
-		fmt.Println("Note: QCODE_MODEL is set and overrides the saved default until that environment variable is unset.")
+		fmt.Fprintf(os.Stdout, "%s\n", ui.Warning(os.Stdout, "QCODE_MODEL overrides the saved default until unset."))
 	}
 	return nil
 }
 
 func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, current string) {
-	fmt.Println("Available 4B chat models in the Ollama Library")
-	fmt.Println()
+	ui.Section(os.Stdout, "Ollama model library · 4B chat models")
+	fmt.Fprintf(os.Stdout, "  %s\n\n", ui.Muted(os.Stdout, "Choose a model to make it your local default."))
 	for index, model := range entries {
-		status := "not installed"
+		status := ui.Warning(os.Stdout, "not installed")
 		if isInstalled(installed, model.Name) {
-			status = "installed"
+			status = ui.Success(os.Stdout, "● installed")
 		}
 		marker := " "
 		if current == model.Name {
-			marker = "*"
+			marker = ui.Accent(os.Stdout, "◆")
 		}
-		fmt.Printf("%s %2d. %-24s %-10s %s\n", marker, index+1, model.Name, status, model.Publisher)
-		fmt.Printf("      %s\n", model.Description)
-		fmt.Printf("      Capabilities: %s\n", model.Capabilities)
+		fmt.Fprintf(os.Stdout, " %s %s %-23s %s\n", marker, ui.Muted(os.Stdout, fmt.Sprintf("%2d.", index+1)), ui.Strong(os.Stdout, model.Name), status)
+		fmt.Fprintf(os.Stdout, "      %s · %s\n", model.Publisher, ui.Muted(os.Stdout, model.Description))
+		fmt.Fprintf(os.Stdout, "      %s %s\n\n", ui.Muted(os.Stdout, "Capabilities:"), model.Capabilities)
 	}
-	fmt.Println()
-	fmt.Println("* Current default model")
-	fmt.Println("The selectable catalogue contains official Ollama chat models with an exact :4b tag.")
-	specialized := catalog.SpecializedModels()
-	fmt.Println("\nSpecialized 4B models not selectable for chat:")
-	for _, model := range specialized {
-		fmt.Printf("  %-28s %s\n", model.Name, model.Description)
+	fmt.Fprintf(os.Stdout, "  %s\n", ui.Muted(os.Stdout, "◆ Current default  ·  ● Installed"))
+	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Muted(os.Stdout, "Specialized 4B models (not conversational):"))
+	for _, model := range catalog.SpecializedModels() {
+		fmt.Fprintf(os.Stdout, "  %s %-26s %s\n", ui.Muted(os.Stdout, "–"), model.Name, ui.Muted(os.Stdout, model.Description))
 	}
 }
 
@@ -218,18 +219,18 @@ func ensureModel(ctx context.Context, client *ollama.Client, name string) error 
 }
 
 func usage() {
-	fmt.Println("Q-CODE - Local AI coding and QA assistant")
-	fmt.Println("\nUsage:")
+	ui.Banner(os.Stdout, version)
+	fmt.Fprintf(os.Stdout, "%s\n", ui.Strong(os.Stdout, "Usage"))
 	fmt.Println("  qcode [chat] [--model NAME] [--think] [--workspace PATH] [--skill NAME]")
 	fmt.Println("  qcode models [--list]")
 	fmt.Println("  qcode config")
 	fmt.Println("  qcode version")
 	fmt.Println("  qcode help")
-	fmt.Println("\nModel management:")
-	fmt.Println("  qcode models       Interactively choose and optionally download a 4B model")
+	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Model management"))
+	fmt.Println("  qcode models         Interactively choose and optionally download a 4B model")
 	fmt.Println("  qcode models --list  List the curated Ollama 4B catalogue")
-	fmt.Println("\nSkills: playwright, maestro, triage")
-	fmt.Println("\nEnvironment:")
+	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Skills:")+" playwright, maestro, triage")
+	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Environment"))
 	fmt.Println("  QCODE_MODEL   Default model override (default: " + config.DefaultModel + ")")
 	fmt.Println("  OLLAMA_HOST   Ollama API URL (default: " + config.DefaultHost + ")")
 }

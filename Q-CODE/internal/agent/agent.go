@@ -10,6 +10,7 @@ import (
 
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/ollama"
 	"github.com/rboucheron/AI-Labs/Q-CODE/internal/tools"
+	"github.com/rboucheron/AI-Labs/Q-CODE/internal/ui"
 )
 
 type Agent struct {
@@ -34,13 +35,16 @@ func New(client *ollama.Client, model string, executor *tools.Executor, think bo
 
 func (a *Agent) Run(ctx context.Context, input *bufio.Reader, output io.Writer) error {
 	history := []ollama.Message{{Role: "system", Content: a.systemPrompt}}
-	fmt.Fprintf(output, "Q-CODE ready | Model: %s | Commands: /clear, /exit\n", a.model)
+	ui.Banner(output, "0.2.0")
+	fmt.Fprintf(output, "  %s %s\n", ui.Muted(output, "MODEL"), ui.Accent(output, a.model))
+	fmt.Fprintf(output, "  %s\n", ui.Muted(output, "Commands: /clear  /exit"))
 	if !a.supportsTools {
-		fmt.Fprintln(output, "Notice: this model does not advertise tool calling. Workspace tools are disabled for this session.")
+		fmt.Fprintf(output, "  %s\n", ui.Warning(output, "Workspace tools are disabled for this model (chat-only mode)."))
 	}
+	fmt.Fprintln(output)
 
 	for {
-		fmt.Fprint(output, "\nYou > ")
+		ui.Prompt(output, "You ›")
 		line, readErr := input.ReadString('\n')
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return fmt.Errorf("read input: %w", readErr)
@@ -55,10 +59,11 @@ func (a *Agent) Run(ctx context.Context, input *bufio.Reader, output io.Writer) 
 		}
 		switch line {
 		case "/exit", "/quit":
+			fmt.Fprintf(output, "%s\n", ui.Muted(output, "Session closed. See you next time."))
 			return nil
 		case "/clear":
 			history = history[:1]
-			fmt.Fprintln(output, "Conversation context cleared.")
+			fmt.Fprintf(output, "%s\n", ui.Success(output, "Conversation context cleared."))
 			continue
 		}
 
@@ -68,31 +73,33 @@ func (a *Agent) Run(ctx context.Context, input *bufio.Reader, output io.Writer) 
 			if a.supportsTools {
 				definitions = tools.Definitions()
 			}
+			stop := ui.StartSpinner(output, "Thinking with "+a.model)
 			message, err := a.client.Chat(ctx, a.model, history, definitions, a.think)
+			stop()
 			if err != nil {
-				fmt.Fprintf(output, "Request failed: %v\n", err)
+				fmt.Fprintf(output, "%s %v\n", ui.Error(output, "Request failed:"), err)
 				break
 			}
 			history = append(history, message)
 			if len(message.ToolCalls) > 0 && !a.supportsTools {
-				fmt.Fprintln(output, "The selected model returned a tool call even though tool use is disabled. The request was not executed.")
+				fmt.Fprintf(output, "%s\n", ui.Warning(output, "Unexpected tool call blocked: tool use is disabled for this model."))
 				break
 			}
 			if len(message.ToolCalls) == 0 {
-				fmt.Fprintf(output, "\n%s\n", message.Content)
+				fmt.Fprintf(output, "\n%s\n%s\n", ui.Accent(output, "Q-CODE ›"), message.Content)
 				break
 			}
 
 			for _, call := range message.ToolCalls {
-				fmt.Fprintf(output, "[Tool] %s\n", call.Function.Name)
+				fmt.Fprintf(output, "%s %s\n", ui.Warning(output, "◆ TOOL"), ui.Strong(output, call.Function.Name))
 				result := a.tools.Execute(call.Function.Name, call.Function.Arguments)
 				history = append(history, ollama.Message{
 					Role: "tool", ToolName: call.Function.Name, Content: result,
 				})
-				fmt.Fprintf(output, "%s\n", result)
+				fmt.Fprintf(output, "%s\n", ui.Muted(output, result))
 			}
 			if step == 7 {
-				fmt.Fprintln(output, "Tool-call limit reached for this turn.")
+				fmt.Fprintf(output, "%s\n", ui.Warning(output, "Tool-call limit reached for this turn."))
 			}
 		}
 	}
