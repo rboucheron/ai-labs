@@ -1,0 +1,52 @@
+package ollama
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestPullModelStreamsProgress(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/pull" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		if r.Method != http.MethodPost {
+			t.Fatalf("unexpected method: %s", r.Method)
+		}
+		fmt.Fprintln(w, `{"status":"pulling manifest"}`)
+		fmt.Fprintln(w, `{"status":"downloading","completed":50,"total":100}`)
+		fmt.Fprintln(w, `{"status":"success"}`)
+	}))
+	defer server.Close()
+
+	client := New(server.URL)
+	var updates []PullProgress
+	err := client.PullModel(context.Background(), "qwen3:4b", func(update PullProgress) {
+		updates = append(updates, update)
+	})
+	if err != nil {
+		t.Fatalf("PullModel: %v", err)
+	}
+	if len(updates) != 3 {
+		t.Fatalf("expected 3 progress updates, got %d", len(updates))
+	}
+	if updates[1].Completed != 50 || updates[1].Total != 100 {
+		t.Fatalf("unexpected download progress: %+v", updates[1])
+	}
+}
+
+func TestPullModelReturnsRegistryError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintln(w, `{"error":"model not found"}`)
+	}))
+	defer server.Close()
+
+	err := New(server.URL).PullModel(context.Background(), "missing:4b", nil)
+	if err == nil || !strings.Contains(err.Error(), "model not found") {
+		t.Fatalf("expected model registry error, got %v", err)
+	}
+}
