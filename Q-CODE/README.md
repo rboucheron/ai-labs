@@ -122,7 +122,7 @@ Conversation history is not persisted to disk by Q-CODE.
 - Q-CODE connects only to the configured Ollama HTTP endpoint.
 - Models are downloaded only after the user selects one and confirms the download.
 - It does not start or stop the Ollama daemon.
-- The Q-CODE CLI does not delete models, caches, logs, or user data. The optional cleanup script requires explicit confirmation.
+- The Q-CODE CLI does not automatically delete models or user data. The explicit `qcode purge` command can remove Ollama models and Q-CODE-specific configuration/cache directories after confirmation.
 - File writes and shell commands require interactive approval.
 - The model context window is capped at 8,192 tokens by default.
 
