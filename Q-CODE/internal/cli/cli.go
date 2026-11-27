@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"flag"
 	"fmt"
@@ -55,14 +56,15 @@ func runChat(ctx context.Context, args []string) error {
 		systemPrompt += "\n\n" + prompt
 	}
 
-	executor, err := tools.New(*workspace)
+	terminalInput := bufio.NewReader(os.Stdin)
+	executor, err := tools.New(*workspace, terminalInput)
 	if err != nil { return err }
 	client := ollama.New(cfg.Host)
 	if err := client.Available(ctx); err != nil {
 		return fmt.Errorf("%w. Start Ollama with 'ollama serve' and verify OLLAMA_HOST.", err)
 	}
 	if err := ensureModel(ctx, client, *model); err != nil { return err }
-	return agent.New(client, *model, executor, *think, systemPrompt).Run(ctx, os.Stdin, os.Stdout)
+	return agent.New(client, *model, executor, *think, systemPrompt).Run(ctx, terminalInput, os.Stdout)
 }
 
 func ensureModel(ctx context.Context, client *ollama.Client, name string) error {
