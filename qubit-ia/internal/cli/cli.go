@@ -16,7 +16,6 @@ import (
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/memoryguard"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/ollama"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/skills"
-	"github.com/rboucheron/AI-Labs/qubit-ia/internal/tools"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/tui"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/ui"
 	webui "github.com/rboucheron/AI-Labs/qubit-ia/internal/web"
