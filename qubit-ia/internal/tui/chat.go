@@ -53,6 +53,7 @@ type chatModel struct {
 	model           string
 	think           bool
 	supportsTools   bool
+	chatOnly        bool
 	history         []ollama.Message
 	lines           []string
 	input           string
@@ -68,32 +69,36 @@ type chatModel struct {
 	pendingApproval *approvalMsg
 }
 
-func Run(ctx context.Context, client *ollama.Client, model string, think bool, systemPrompt, workspace string, supportsTools bool) error {
+func Run(ctx context.Context, client *ollama.Client, model string, think bool, systemPrompt, workspace string, supportsTools, chatOnly bool) error {
 	var program *tea.Program
-	executor, err := tools.NewWithApproval(workspace, func(action tools.Action) bool {
-		if program == nil {
-			return false
+	var executor *tools.Executor
+	if supportsTools {
+		var err error
+		executor, err = tools.NewWithApproval(workspace, func(action tools.Action) bool {
+			if program == nil {
+				return false
+			}
+			response := make(chan bool, 1)
+			program.Send(approvalMsg{action: action, response: response})
+			select {
+			case approved := <-response:
+				return approved
+			case <-ctx.Done():
+				return false
+			}
+		})
+		if err != nil {
+			return err
 		}
-		response := make(chan bool, 1)
-		program.Send(approvalMsg{action: action, response: response})
-		select {
-		case approved := <-response:
-			return approved
-		case <-ctx.Done():
-			return false
-		}
-	})
-	if err != nil {
-		return err
 	}
 
 	m := chatModel{
 		ctx: ctx, client: client, executor: executor, model: model, think: think,
-		supportsTools: supportsTools, width: 80, height: 24,
+		supportsTools: supportsTools, chatOnly: chatOnly, width: 80, height: 24,
 		history: []ollama.Message{{Role: "system", Content: systemPrompt}},
 	}
 	program = tea.NewProgram(m, tea.WithAltScreen())
-	_, err = program.Run()
+	_, err := program.Run()
 	return err
 }
 
@@ -406,6 +411,9 @@ func (m chatModel) View() string {
 	header := accentStyle.Render("qubit-ia") + mutedStyle.Render(" · local ai toolkit") +
 		"  " + secondaryStyle.Render("model: "+m.model) +
 		"  " + m.renderContextIndicator()
+	if m.chatOnly {
+		header += "\n" + warningStyle.Render("CHAT ONLY · NO FILE ACCESS · NO COMMAND EXECUTION")
+	}
 	header += "\n" + mutedStyle.Render(strings.Repeat("─", width))
 
 	footer := mutedStyle.Render(strings.Repeat("─", width)) + "\n"
