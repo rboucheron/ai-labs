@@ -2,8 +2,10 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -12,45 +14,66 @@ import (
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/tools"
 )
 
-var (
-	accentStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("81"))
-	secondaryStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("141"))
-	mutedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-	userStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
-	assistantStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("141")).Bold(true)
-	errorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
-	inputStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("255"))
+const (
+	defaultContextLimit = 4096
+	warnContextRatio    = 0.70
+	critContextRatio    = 0.90
 )
 
-type statusMsg struct { message string; err bool }
-type responseMsg struct { message ollama.Message; history []ollama.Message; err error }
-type approvalMsg struct { prompt string; response chan bool }
+var (
+	accentStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("81"))
+	secondaryStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("141"))
+	mutedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	warningStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	userStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
+	assistantStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("141")).Bold(true)
+	errorStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
+	inputStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("255"))
+	cursorStyle    = lipgloss.NewStyle().Reverse(true)
+)
+
+type statusMsg struct {
+	message string
+	err     bool
+}
+type responseMsg struct {
+	message ollama.Message
+	history []ollama.Message
+	err     error
+}
+type approvalMsg struct {
+	prompt   string
+	response chan bool
+}
 
 type chatModel struct {
-	ctx context.Context
-	client *ollama.Client
-	executor *tools.Executor
-	model string
-	think bool
-	supportsTools bool
-	history []ollama.Message
-	lines []string
-	input string
-	status string
-	statusError bool
-	width int
-	height int
-	scroll int
-	busy bool
-	ready bool
-	quitting bool
+	ctx             context.Context
+	client          *ollama.Client
+	executor        *tools.Executor
+	model           string
+	think           bool
+	supportsTools   bool
+	history         []ollama.Message
+	lines           []string
+	input           string
+	cursor          int
+	status          string
+	statusError     bool
+	width           int
+	height          int
+	scroll          int
+	busy            bool
+	ready           bool
+	quitting        bool
 	pendingApproval *approvalMsg
 }
 
 func Run(ctx context.Context, client *ollama.Client, model string, think bool, systemPrompt, workspace string, supportsTools bool) error {
 	var program *tea.Program
 	executor, err := tools.NewWithApproval(workspace, func(prompt string) bool {
-		if program == nil { return false }
+		if program == nil {
+			return false
+		}
 		response := make(chan bool, 1)
 		program.Send(approvalMsg{prompt: prompt, response: response})
 		select {
@@ -60,7 +83,9 @@ func Run(ctx context.Context, client *ollama.Client, model string, think bool, s
 			return false
 		}
 	})
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 
 	m := chatModel{
 		ctx: ctx, client: client, executor: executor, model: model, think: think,
@@ -106,7 +131,9 @@ func (m chatModel) sendMessage() tea.Cmd {
 	return func() tea.Msg {
 		history := append([]ollama.Message(nil), m.history...)
 		var definitions []ollama.Tool
-		if m.supportsTools { definitions = tools.Definitions() }
+		if m.supportsTools {
+			definitions = tools.Definitions()
+		}
 		for step := 0; step < 8; step++ {
 			message, err := m.client.Chat(m.ctx, m.model, history, definitions, m.think)
 			if err != nil {
@@ -128,6 +155,60 @@ func (m chatModel) sendMessage() tea.Cmd {
 	}
 }
 
+func (m *chatModel) insertRunes(r []rune) {
+	runes := []rune(m.input)
+	m.cursor = max(0, min(m.cursor, len(runes)))
+	updated := make([]rune, 0, len(runes)+len(r))
+	updated = append(updated, runes[:m.cursor]...)
+	updated = append(updated, r...)
+	updated = append(updated, runes[m.cursor:]...)
+	m.input = string(updated)
+	m.cursor += len(r)
+}
+
+func (m chatModel) estimatePayload() (tokens int, chars int) {
+	for _, msg := range m.history {
+		chars += utf8.RuneCountInString(msg.Role) + utf8.RuneCountInString(msg.Content) + 12
+		if len(msg.ToolCalls) > 0 {
+			if raw, err := json.Marshal(msg.ToolCalls); err == nil {
+				chars += utf8.RuneCountInString(string(raw))
+			}
+		}
+	}
+	if trimmed := strings.TrimSpace(m.input); trimmed != "" {
+		chars += utf8.RuneCountInString("user") + utf8.RuneCountInString(trimmed) + 12
+	}
+	if m.supportsTools {
+		if raw, err := json.Marshal(tools.Definitions()); err == nil {
+			chars += utf8.RuneCountInString(string(raw))
+		}
+	}
+	tokens = (chars + 3) / 4
+	return tokens, chars
+}
+
+func (m chatModel) renderContextIndicator() string {
+	tokens, chars := m.estimatePayload()
+	ratio := float64(tokens) / float64(defaultContextLimit)
+	pct := int(ratio * 100)
+
+	const barWidth = 10
+	filled := min(barWidth, max(0, int(ratio*barWidth)))
+	bar := strings.Repeat("█", filled) + strings.Repeat("░", barWidth-filled)
+	info := fmt.Sprintf("[%s] ~%d/%d tok (%d%% · %d chars)", bar, tokens, defaultContextLimit, pct, chars)
+
+	switch {
+	case tokens >= defaultContextLimit:
+		return errorStyle.Render(info + " · SATURÉ (/clear)")
+	case ratio >= critContextRatio:
+		return errorStyle.Render(info + " · CRITIQUE (/clear)")
+	case ratio >= warnContextRatio:
+		return warningStyle.Render(info + " · ÉLEVÉ")
+	default:
+		return mutedStyle.Render(info)
+	}
+}
+
 func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -136,7 +217,9 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case statusMsg:
 		m.ready = !msg.err
 		m.status, m.statusError = msg.message, msg.err
-		if msg.err { m.appendBlock("qubit-ia", msg.message, true) }
+		if msg.err {
+			m.appendBlock("qubit-ia", msg.message, true)
+		}
 		return m, nil
 	case approvalMsg:
 		m.pendingApproval = &msg
@@ -167,12 +250,33 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+
+		runes := []rune(m.input)
+		m.cursor = max(0, min(m.cursor, len(runes)))
+
 		switch msg.String() {
 		case "ctrl+c", "esc":
 			m.quitting = true
 			return m, tea.Quit
 		case "ctrl+u":
 			m.input = ""
+			m.cursor = 0
+			return m, nil
+		case "left", "ctrl+b":
+			if m.cursor > 0 {
+				m.cursor--
+			}
+			return m, nil
+		case "right", "ctrl+f":
+			if m.cursor < len(runes) {
+				m.cursor++
+			}
+			return m, nil
+		case "home", "ctrl+a":
+			m.cursor = 0
+			return m, nil
+		case "end", "ctrl+e":
+			m.cursor = len(runes)
 			return m, nil
 		case "pgup":
 			m.scroll += max(1, m.height-6)
@@ -187,10 +291,15 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scroll = max(0, m.scroll-1)
 			return m, nil
 		case "enter":
-			if m.busy || strings.TrimSpace(m.input) == "" { return m, nil }
+			if m.busy || strings.TrimSpace(m.input) == "" {
+				return m, nil
+			}
 			prompt := strings.TrimSpace(m.input)
 			m.input = ""
-			if prompt == "/exit" || prompt == "/quit" { return m, tea.Quit }
+			m.cursor = 0
+			if prompt == "/exit" || prompt == "/quit" {
+				return m, tea.Quit
+			}
 			if prompt == "/clear" {
 				m.history = m.history[:1]
 				m.lines = nil
@@ -208,13 +317,27 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.busy = true
 			return m, m.sendMessage()
 		case "backspace":
-			if len(m.input) > 0 {
-				runes := []rune(m.input)
-				m.input = string(runes[:len(runes)-1])
+			if m.cursor > 0 {
+				updated := append(runes[:m.cursor-1], runes[m.cursor:]...)
+				m.input = string(updated)
+				m.cursor--
+			}
+			return m, nil
+		case "delete", "ctrl+d":
+			if m.cursor < len(runes) {
+				updated := append(runes[:m.cursor], runes[m.cursor+1:]...)
+				m.input = string(updated)
 			}
 			return m, nil
 		default:
-			if !m.busy && msg.Type == tea.KeyRunes { m.input += string(msg.Runes) }
+			if !m.busy {
+				switch msg.Type {
+				case tea.KeySpace:
+					m.insertRunes([]rune{' '})
+				case tea.KeyRunes:
+					m.insertRunes(msg.Runes)
+				}
+			}
 			return m, nil
 		}
 	}
@@ -223,32 +346,86 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *chatModel) appendBlock(label, content string, failed bool) {
 	style := assistantStyle
-	if label == "You" { style = userStyle }
-	if failed { style = errorStyle }
+	if label == "You" {
+		style = userStyle
+	}
+	if failed {
+		style = errorStyle
+	}
 	m.lines = append(m.lines, style.Render(label), content, "")
 	m.scroll = 0
 }
 
+func (m chatModel) renderInput(width int) string {
+	runes := []rune(m.input)
+	cursor := max(0, min(m.cursor, len(runes)))
+	contentWidth := max(1, width-2) // réserve 2 colonnes pour le préfixe "› "
+
+	var lines []string
+	var current strings.Builder
+	col := 0
+
+	flush := func() {
+		prefix := "  "
+		if len(lines) == 0 {
+			prefix = mutedStyle.Render("› ")
+		}
+		lines = append(lines, prefix+current.String())
+		current.Reset()
+		col = 0
+	}
+
+	for i, r := range runes {
+		if col >= contentWidth {
+			flush()
+		}
+		if i == cursor {
+			current.WriteString(cursorStyle.Render(string(r)))
+		} else {
+			current.WriteString(inputStyle.Render(string(r)))
+		}
+		col++
+	}
+
+	if cursor == len(runes) {
+		if col >= contentWidth {
+			flush()
+		}
+		current.WriteString(cursorStyle.Render(" "))
+	}
+
+	flush()
+	return strings.Join(lines, "\n")
+}
+
 func (m chatModel) View() string {
-	if m.quitting { return "" }
+	if m.quitting {
+		return ""
+	}
 	width := max(24, m.width-4)
 	header := accentStyle.Render("qubit-ia") + mutedStyle.Render(" · local ai toolkit") +
-		"  " + secondaryStyle.Render("model: "+m.model)
+		"  " + secondaryStyle.Render("model: "+m.model) +
+		"  " + m.renderContextIndicator()
 	header += "\n" + mutedStyle.Render(strings.Repeat("─", width))
+
 	footer := mutedStyle.Render(strings.Repeat("─", width)) + "\n"
 	switch {
 	case m.pendingApproval != nil:
-		footer += errorStyle.Render("! Confirmation required: "+m.pendingApproval.prompt)
+		footer += errorStyle.Render("! Confirmation required: " + m.pendingApproval.prompt)
 		footer += "\n" + mutedStyle.Render("[y] approve · [n] reject")
 	case m.statusError:
-		footer += errorStyle.Render("! "+m.status)
+		footer += errorStyle.Render("! " + m.status)
 	case m.busy:
-		footer += secondaryStyle.Render("◌ Thinking with "+m.model+"…")
+		footer += secondaryStyle.Render("◌ Thinking with " + m.model + "…")
 	default:
-		footer += mutedStyle.Render("› ") + inputStyle.Render(m.input+"▏")
+		footer += m.renderInput(width)
 	}
-	footer += "\n" + mutedStyle.Render("Enter send · ↑/↓ scroll · /clear reset · Esc/Ctrl+C quit")
-	bodyHeight := max(1, m.height-7)
+	footer += "\n" + mutedStyle.Render("Enter send · ←/→ edit · ↑/↓ scroll · /clear reset · Esc quit")
+
+	headerLines := strings.Count(header, "\n") + 1
+	footerLines := strings.Count(footer, "\n") + 1
+	bodyHeight := max(1, m.height-headerLines-footerLines)
+
 	wrapped := make([]string, 0, len(m.lines))
 	for _, line := range m.lines {
 		rendered := lipgloss.NewStyle().Width(width).Render(line)
@@ -256,8 +433,12 @@ func (m chatModel) View() string {
 	}
 	maxScroll := max(0, len(wrapped)-bodyHeight)
 	offset := max(0, maxScroll-m.scroll)
-	if offset+bodyHeight > len(wrapped) { offset = max(0, len(wrapped)-bodyHeight) }
+	if offset+bodyHeight > len(wrapped) {
+		offset = max(0, len(wrapped)-bodyHeight)
+	}
 	visible := wrapped[offset:min(len(wrapped), offset+bodyHeight)]
-	for len(visible) < bodyHeight { visible = append(visible, "") }
+	for len(visible) < bodyHeight {
+		visible = append(visible, "")
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, strings.Join(visible, "\n"), footer)
 }
