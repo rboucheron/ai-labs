@@ -1,0 +1,263 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/rboucheron/AI-Labs/qubit-ia/internal/memoryguard"
+	"github.com/rboucheron/AI-Labs/qubit-ia/internal/ollama"
+	"github.com/rboucheron/AI-Labs/qubit-ia/internal/tools"
+)
+
+var (
+	accentStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("81"))
+	secondaryStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("141"))
+	mutedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	userStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
+	assistantStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("141")).Bold(true)
+	errorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
+	inputStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("255"))
+)
+
+type statusMsg struct { message string; err bool }
+type responseMsg struct { message ollama.Message; history []ollama.Message; err error }
+type approvalMsg struct { prompt string; response chan bool }
+
+type chatModel struct {
+	ctx context.Context
+	client *ollama.Client
+	executor *tools.Executor
+	model string
+	think bool
+	supportsTools bool
+	history []ollama.Message
+	lines []string
+	input string
+	status string
+	statusError bool
+	width int
+	height int
+	scroll int
+	busy bool
+	ready bool
+	quitting bool
+	pendingApproval *approvalMsg
+}
+
+func Run(ctx context.Context, client *ollama.Client, model string, think bool, systemPrompt, workspace string, supportsTools bool) error {
+	var program *tea.Program
+	executor, err := tools.NewWithApproval(workspace, func(prompt string) bool {
+		if program == nil { return false }
+		response := make(chan bool, 1)
+		program.Send(approvalMsg{prompt: prompt, response: response})
+		select {
+		case approved := <-response:
+			return approved
+		case <-ctx.Done():
+			return false
+		}
+	})
+	if err != nil { return err }
+
+	m := chatModel{
+		ctx: ctx, client: client, executor: executor, model: model, think: think,
+		supportsTools: supportsTools, width: 80, height: 24,
+		history: []ollama.Message{{Role: "system", Content: systemPrompt}},
+	}
+	program = tea.NewProgram(m, tea.WithAltScreen())
+	_, err = program.Run()
+	return err
+}
+
+func (m chatModel) Init() tea.Cmd { return m.checkModel }
+
+func (m chatModel) checkModel() tea.Msg {
+	if err := m.client.Available(m.ctx); err != nil {
+		return statusMsg{message: fmt.Sprintf("Ollama is unavailable: %v\nStart the local engine with 'ollama serve', then try again.", err), err: true}
+	}
+	models, err := m.client.ListModels(m.ctx)
+	if err != nil {
+		return statusMsg{message: fmt.Sprintf("Unable to retrieve Ollama models: %v", err), err: true}
+	}
+	var selected *ollama.Model
+	for i := range models {
+		if models[i].Name == m.model || models[i].Name == m.model+":latest" {
+			selected = &models[i]
+			break
+		}
+	}
+	if selected == nil {
+		return statusMsg{message: fmt.Sprintf("No model loaded for this session: %q is not installed.\nRun 'qubit-ia models' to select and download a model, then restart chat.", m.model), err: true}
+	}
+	memory, supported, err := memoryguard.Check(m.ctx, selected.Size)
+	if err != nil {
+		return statusMsg{message: fmt.Sprintf("Memory guard could not verify available memory: %v", err), err: true}
+	}
+	if supported && memory.FreePercent < memory.RequiredPercent {
+		return statusMsg{message: fmt.Sprintf("Model launch blocked: %d%% free memory available; %s requires at least %d%%.\nClose memory-intensive apps or run 'qubit-ia purge --runtime'.", memory.FreePercent, m.model, memory.RequiredPercent), err: true}
+	}
+	return statusMsg{message: "Connected to Ollama · ready", err: false}
+}
+
+func (m chatModel) sendMessage() tea.Cmd {
+	return func() tea.Msg {
+		history := append([]ollama.Message(nil), m.history...)
+		var definitions []ollama.Tool
+		if m.supportsTools { definitions = tools.Definitions() }
+		for step := 0; step < 8; step++ {
+			message, err := m.client.Chat(m.ctx, m.model, history, definitions, m.think)
+			if err != nil {
+				return responseMsg{history: history, err: err}
+			}
+			history = append(history, message)
+			if len(message.ToolCalls) == 0 {
+				return responseMsg{message: message, history: history}
+			}
+			if !m.supportsTools {
+				return responseMsg{history: history, err: fmt.Errorf("tool calls are disabled for this model")}
+			}
+			for _, call := range message.ToolCalls {
+				result := m.executor.Execute(call.Function.Name, call.Function.Arguments)
+				history = append(history, ollama.Message{Role: "tool", ToolName: call.Function.Name, Content: result})
+			}
+		}
+		return responseMsg{history: history, err: fmt.Errorf("tool-call limit reached for this turn")}
+	}
+}
+
+func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		return m, nil
+	case statusMsg:
+		m.ready = !msg.err
+		m.status, m.statusError = msg.message, msg.err
+		if msg.err { m.appendBlock("qubit-ia", msg.message, true) }
+		return m, nil
+	case approvalMsg:
+		m.pendingApproval = &msg
+		return m, nil
+	case responseMsg:
+		m.busy = false
+		m.history = msg.history
+		if msg.err != nil {
+			m.appendBlock("qubit-ia", "Request failed: "+msg.err.Error(), true)
+			return m, nil
+		}
+		m.appendBlock("qubit-ia", msg.message.Content, false)
+		return m, nil
+	case tea.KeyMsg:
+		if m.pendingApproval != nil {
+			switch msg.String() {
+			case "y", "enter":
+				m.pendingApproval.response <- true
+				m.pendingApproval = nil
+			case "n", "esc":
+				m.pendingApproval.response <- false
+				m.pendingApproval = nil
+			case "ctrl+c":
+				m.pendingApproval.response <- false
+				m.pendingApproval = nil
+				m.quitting = true
+				return m, tea.Quit
+			}
+			return m, nil
+		}
+		switch msg.String() {
+		case "ctrl+c", "esc":
+			m.quitting = true
+			return m, tea.Quit
+		case "ctrl+u":
+			m.input = ""
+			return m, nil
+		case "pgup":
+			m.scroll += max(1, m.height-6)
+			return m, nil
+		case "pgdown":
+			m.scroll = max(0, m.scroll-max(1, m.height-6))
+			return m, nil
+		case "up":
+			m.scroll++
+			return m, nil
+		case "down":
+			m.scroll = max(0, m.scroll-1)
+			return m, nil
+		case "enter":
+			if m.busy || strings.TrimSpace(m.input) == "" { return m, nil }
+			prompt := strings.TrimSpace(m.input)
+			m.input = ""
+			if prompt == "/exit" || prompt == "/quit" { return m, tea.Quit }
+			if prompt == "/clear" {
+				m.history = m.history[:1]
+				m.lines = nil
+				m.scroll = 0
+				m.status = "Conversation cleared"
+				m.statusError = false
+				return m, nil
+			}
+			m.appendBlock("You", prompt, false)
+			m.history = append(m.history, ollama.Message{Role: "user", Content: prompt})
+			if !m.ready {
+				m.appendBlock("qubit-ia", "Message not sent: "+m.status, true)
+				return m, nil
+			}
+			m.busy = true
+			return m, m.sendMessage()
+		case "backspace":
+			if len(m.input) > 0 {
+				runes := []rune(m.input)
+				m.input = string(runes[:len(runes)-1])
+			}
+			return m, nil
+		default:
+			if !m.busy && msg.Type == tea.KeyRunes { m.input += string(msg.Runes) }
+			return m, nil
+		}
+	}
+	return m, nil
+}
+
+func (m *chatModel) appendBlock(label, content string, failed bool) {
+	style := assistantStyle
+	if label == "You" { style = userStyle }
+	if failed { style = errorStyle }
+	m.lines = append(m.lines, style.Render(label), content, "")
+	m.scroll = 0
+}
+
+func (m chatModel) View() string {
+	if m.quitting { return "" }
+	width := max(24, m.width-4)
+	header := accentStyle.Render("qubit-ia") + mutedStyle.Render(" · local ai toolkit") +
+		"  " + secondaryStyle.Render("model: "+m.model)
+	header += "\n" + mutedStyle.Render(strings.Repeat("─", width))
+	footer := mutedStyle.Render(strings.Repeat("─", width)) + "\n"
+	switch {
+	case m.pendingApproval != nil:
+		footer += errorStyle.Render("! Confirmation required: "+m.pendingApproval.prompt)
+		footer += "\n" + mutedStyle.Render("[y] approve · [n] reject")
+	case m.statusError:
+		footer += errorStyle.Render("! "+m.status)
+	case m.busy:
+		footer += secondaryStyle.Render("◌ Thinking with "+m.model+"…")
+	default:
+		footer += mutedStyle.Render("› ") + inputStyle.Render(m.input+"▏")
+	}
+	footer += "\n" + mutedStyle.Render("Enter send · ↑/↓ scroll · /clear reset · Esc/Ctrl+C quit")
+	bodyHeight := max(1, m.height-7)
+	wrapped := make([]string, 0, len(m.lines))
+	for _, line := range m.lines {
+		rendered := lipgloss.NewStyle().Width(width).Render(line)
+		wrapped = append(wrapped, strings.Split(rendered, "\n")...)
+	}
+	maxScroll := max(0, len(wrapped)-bodyHeight)
+	offset := max(0, maxScroll-m.scroll)
+	if offset+bodyHeight > len(wrapped) { offset = max(0, len(wrapped)-bodyHeight) }
+	visible := wrapped[offset:min(len(wrapped), offset+bodyHeight)]
+	for len(visible) < bodyHeight { visible = append(visible, "") }
+	return lipgloss.JoinVertical(lipgloss.Left, header, strings.Join(visible, "\n"), footer)
+}
