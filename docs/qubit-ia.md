@@ -127,6 +127,23 @@ qubit-ia uses a small, dependency-free terminal UI package for its visual identi
 
 The UI is built on the Go standard library and does not require a terminal styling framework.
 
+
+## Agent security policy
+
+Workspace tools apply a deny-by-default policy before asking for approval:
+
+- File listing hides common secret locations and credential files. File reads and writes reject paths such as `.env`, `.env.*`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.netrc`, `.npmrc`, private-key files (`.pem`, `.key`, `.p12`, `.pfx`), service-account/credentials JSON files and common SSH key names.
+- File tools continue to reject absolute paths, parent traversal and symlinks that resolve outside the selected workspace.
+- Shell execution no longer invokes `sh -c`. It parses one command into an executable and arguments, then starts that executable directly. Pipes, chaining, redirections, substitutions, shell escapes and newlines are rejected.
+- Commands must use an explicit executable allowlist: `pwd`, `ls`, `cat`, `head`, `tail`, `grep`, `rg`, `wc`, `sort`, `uniq`, `diff`, `file`, `which`, `git`, `go`, `npm`, `bun`, `pnpm`, `yarn`, `pytest` and `make`.
+- Destructive or privileged commands are blocked, including `rm`, `rmdir`, `sudo`, `su`, `doas`, `dd`, `mkfs`, `diskutil`, `chmod`, `chown`, `curl`, `wget`, `nc`, `ssh`, `scp`, `osascript`, `security` and `launchctl`. Shell interpreters and general-purpose interpreters (`sh`, `bash`, `zsh`, `fish`, `python`, `node`, `ruby`, `perl`) are not executable through the agent.
+- Git is restricted to inspection subcommands. Remote operations and repository mutations such as `push`, `reset`, `clean`, `checkout`, `switch`, `restore`, `config`, `remote`, `rebase`, `gc` and branch/tag creation or deletion are blocked. Go is limited to `test`, `vet`, `build`, `list`, `version` and `env` (environment mutation and custom execution hooks are blocked). Package managers are limited to `run`, `test`, `build`, `list`, `ls` and `version`; install, network, publish and arbitrary execution subcommands are rejected. Project scripts and tests can still execute code, so they remain high-risk and require approval.
+- Recursive scans of hidden/ignored files are rejected. `find` is not included in the executable allowlist.
+
+Every file write and every permitted command still requires explicit approval. The CLI, TUI and web interface display the operation, exact command or target, workspace, risk level and reason before the user can approve it. A rejected or policy-blocked action is returned to the model as a failure.
+
+**Important limitation:** this is an application-level command policy, not an operating-system sandbox. Approved commands such as `go test`, `npm run` or `make` can execute project-defined code with the permissions of the current macOS user. Review the exact command and only use trusted workspaces. For stronger isolation, run qubit-ia inside a dedicated macOS account or an OS-level sandbox/container with restricted filesystem and network access.
+
 ## Workspace tools
 
 Models with tool-calling support can request:
@@ -136,7 +153,7 @@ Models with tool-calling support can request:
 - `write_file`: create or replace a workspace file after confirmation.
 - `run_cmd`: execute a command in the workspace after confirmation.
 
-The file tools reject paths outside the workspace, including paths that escape through existing symbolic links. Command execution uses the system shell, so review every command carefully before approving it.
+The file tools reject paths outside the workspace, including paths that escape through existing symbolic links. Command execution does not invoke a shell; it accepts one validated executable and its arguments. Review every command carefully before approving it.
 
 ## Skills
 
