@@ -2,8 +2,10 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -12,10 +14,17 @@ import (
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/tools"
 )
 
+const (
+	defaultContextLimit = 4096
+	warnContextRatio    = 0.70
+	critContextRatio    = 0.90
+)
+
 var (
 	accentStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("81"))
 	secondaryStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("141"))
 	mutedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	warningStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
 	userStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
 	assistantStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("141")).Bold(true)
 	errorStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
@@ -155,6 +164,49 @@ func (m *chatModel) insertRunes(r []rune) {
 	updated = append(updated, runes[m.cursor:]...)
 	m.input = string(updated)
 	m.cursor += len(r)
+}
+
+func (m chatModel) estimatePayload() (tokens int, chars int) {
+	for _, msg := range m.history {
+		chars += utf8.RuneCountInString(msg.Role) + utf8.RuneCountInString(msg.Content) + 12
+		if len(msg.ToolCalls) > 0 {
+			if raw, err := json.Marshal(msg.ToolCalls); err == nil {
+				chars += utf8.RuneCountInString(string(raw))
+			}
+		}
+	}
+	if trimmed := strings.TrimSpace(m.input); trimmed != "" {
+		chars += utf8.RuneCountInString("user") + utf8.RuneCountInString(trimmed) + 12
+	}
+	if m.supportsTools {
+		if raw, err := json.Marshal(tools.Definitions()); err == nil {
+			chars += utf8.RuneCountInString(string(raw))
+		}
+	}
+	tokens = (chars + 3) / 4
+	return tokens, chars
+}
+
+func (m chatModel) renderContextIndicator() string {
+	tokens, chars := m.estimatePayload()
+	ratio := float64(tokens) / float64(defaultContextLimit)
+	pct := int(ratio * 100)
+
+	const barWidth = 10
+	filled := min(barWidth, max(0, int(ratio*barWidth)))
+	bar := strings.Repeat("█", filled) + strings.Repeat("░", barWidth-filled)
+	info := fmt.Sprintf("[%s] ~%d/%d tok (%d%% · %d chars)", bar, tokens, defaultContextLimit, pct, chars)
+
+	switch {
+	case tokens >= defaultContextLimit:
+		return errorStyle.Render(info + " · SATURÉ (/clear)")
+	case ratio >= critContextRatio:
+		return errorStyle.Render(info + " · CRITIQUE (/clear)")
+	case ratio >= warnContextRatio:
+		return warningStyle.Render(info + " · ÉLEVÉ")
+	default:
+		return mutedStyle.Render(info)
+	}
 }
 
 func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -352,7 +404,8 @@ func (m chatModel) View() string {
 	}
 	width := max(24, m.width-4)
 	header := accentStyle.Render("qubit-ia") + mutedStyle.Render(" · local ai toolkit") +
-		"  " + secondaryStyle.Render("model: "+m.model)
+		"  " + secondaryStyle.Render("model: "+m.model) +
+		"  " + m.renderContextIndicator()
 	header += "\n" + mutedStyle.Render(strings.Repeat("─", width))
 
 	footer := mutedStyle.Render(strings.Repeat("─", width)) + "\n"
