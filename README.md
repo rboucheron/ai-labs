@@ -6,7 +6,9 @@ personal agent framework for automated software testing, test case generation, a
 The Invoke tasks are defined at the repository root. Install Invoke and run them from here:
 
 ```sh
-python3 -m pip install -r requirements-dev.txt
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
 inv test
 inv build
 ```
