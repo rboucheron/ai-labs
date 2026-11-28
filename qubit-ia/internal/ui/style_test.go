@@ -12,8 +12,8 @@ func TestBannerUsesPlainTextForNonTerminalWriter(t *testing.T) {
 	if strings.Contains(output.String(), "\x1b[") {
 		t.Fatal("banner should not emit ANSI escapes for a non-terminal writer")
 	}
-	if !strings.Contains(output.String(), "q u b i t - i a") {
-		t.Fatal("banner should include the qubit-ia product label")
+	if !strings.Contains(output.String(), "██████╗") || !strings.Contains(output.String(), "qubit-ia") {
+		t.Fatal("banner should include the qubit-ia logo and product label")
 	}
 }
 
