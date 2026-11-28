@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rboucheron/AI-Labs/qubit-ia/internal/agent"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/catalog"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/config"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/memoryguard"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/ollama"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/skills"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/tools"
+	"github.com/rboucheron/AI-Labs/qubit-ia/internal/tui"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/ui"
 	webui "github.com/rboucheron/AI-Labs/qubit-ia/internal/web"
 )
@@ -184,7 +184,7 @@ func runChat(ctx context.Context, args []string) error {
 		return err
 	}
 
-	systemPrompt := "You are qubit-ia, a local software engineering and QA assistant. Inspect before changing files. Use workspace tools carefully. Never claim an action succeeded unless its tool result confirms it. All user-facing communication must be in English."
+	systemPrompt := "You are qubit-ia, a local software engineering and QA assistant. Inspect before changing files. Never claim an action succeeded unless its tool result confirms it. All user-facing communication must be in English."
 	if *skill != "" {
 		prompt, err := skills.Load(*skill)
 		if err != nil {
@@ -193,38 +193,12 @@ func runChat(ctx context.Context, args []string) error {
 		systemPrompt += "\n\n" + prompt
 	}
 
-	terminalInput := bufio.NewReader(os.Stdin)
-	executor, err := tools.New(*workspace, terminalInput)
-	if err != nil {
-		return err
-	}
-	client := ollama.New(cfg.Host)
-	if err := client.Available(ctx); err != nil {
-		return fmt.Errorf("%w. Start Ollama with 'ollama serve' and verify OLLAMA_HOST.", err)
-	}
-	modelInfo, err := ensureModel(ctx, client, *model)
-	if err != nil {
-		return err
-	}
-	memory, supported, err := memoryguard.Check(ctx, modelInfo.Size)
-	if err != nil {
-		return err
-	}
-	if supported {
-		fmt.Fprintf(os.Stdout, "  %s macOS memory available: %d%% (minimum for %s: %d%%)\n",
-			ui.Muted(os.Stdout, "Memory guard:"), memory.FreePercent, modelInfo.Name, memory.RequiredPercent)
-		if memory.FreePercent < memory.RequiredPercent {
-			return fmt.Errorf("model launch blocked: macOS reports only %d%% free memory; %s requires at least %d%%. Close memory-intensive apps or unload other models with 'qubit-ia purge --runtime'",
-				memory.FreePercent, modelInfo.Name, memory.RequiredPercent)
-		}
-		fmt.Fprintf(os.Stdout, "  %s\n", ui.Success(os.Stdout, "Memory check passed."))
-	}
-
 	supportsTools := true
 	if entry, ok := catalog.Find(*model); ok {
 		supportsTools = entry.SupportsTools
 	}
-	return agent.New(client, *model, executor, *think, systemPrompt, supportsTools).Run(ctx, terminalInput, os.Stdout)
+	client := ollama.New(cfg.Host)
+	return tui.Run(ctx, client, *model, *think, systemPrompt, *workspace, supportsTools)
 }
 
 func runWeb(ctx context.Context, args []string) error {
