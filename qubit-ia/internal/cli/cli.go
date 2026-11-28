@@ -172,6 +172,7 @@ func runChat(ctx context.Context, args []string) error {
 	model := flags.String("model", cfg.Model, "Ollama model name")
 	think := flags.Bool("think", false, "Enable model thinking mode when supported")
 	workspace := flags.String("workspace", ".", "Workspace directory accessible to the agent")
+	chatOnly := flags.Bool("chat-only", false, "Disable all workspace tools; chat only, with no file or command access")
 	skill := flags.String("skill", "", "Optional QA skill: playwright, maestro, or triage")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -190,8 +191,12 @@ func runChat(ctx context.Context, args []string) error {
 	if entry, ok := catalog.Find(*model); ok {
 		supportsTools = entry.SupportsTools
 	}
+	if *chatOnly {
+		supportsTools = false
+		systemPrompt += "\n\nThis session is strictly chat-only. You have no tools and cannot inspect, read, create, modify, or delete files, execute commands, or interact with the workspace. Answer using only the conversation and your model knowledge. Never claim to have performed local actions."
+	}
 	client := ollama.New(cfg.Host)
-	return tui.Run(ctx, client, *model, *think, systemPrompt, *workspace, supportsTools)
+	return tui.Run(ctx, client, *model, *think, systemPrompt, *workspace, supportsTools, *chatOnly)
 }
 
 func runWeb(ctx context.Context, args []string) error {
@@ -264,7 +269,7 @@ func ensureModel(ctx context.Context, client *ollama.Client, name string) (ollam
 func usage() {
 	ui.Banner(os.Stdout, version)
 	fmt.Fprintf(os.Stdout, "%s\n", ui.Strong(os.Stdout, "Usage"))
-	fmt.Println("  qubit-ia [chat] [--model NAME] [--think] [--workspace PATH] [--skill NAME]")
+	fmt.Println("  qubit-ia [chat] [--model NAME] [--think] [--workspace PATH] [--skill NAME] [--chat-only]")
 	fmt.Println("  qubit-ia web [--model NAME] [--think] [--workspace PATH] [--addr HOST:PORT] [--web-dir PATH]")
 	fmt.Println("  qubit-ia models [--list]")
 	fmt.Println("  qubit-ia purge [--runtime] [--models] [--config] [--cache] [--dry-run]")

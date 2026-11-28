@@ -45,7 +45,7 @@ The following official Ollama models are also listed for reference, but cannot b
 
 The catalogue is a curated snapshot of official Ollama Library entries with an exact `:4b` tag. It does not attempt to index every third-party community fine-tune. Gemma E4B is not included because its Ollama tag is `:e4b`, not `:4b`.
 
-Models without advertised tool calling can still chat, but qubit-ia disables workspace tools for those sessions. You can also use any other model already installed in Ollama with `./qubit-ia chat --model MODEL_NAME`.
+Models without advertised tool calling can still chat, but qubit-ia disables workspace tools for those sessions. You can also force a strict chat-only session with `./qubit-ia chat --chat-only`, regardless of the selected model. You can use any other model already installed in Ollama with `./qubit-ia chat --model MODEL_NAME`.
 
 ## Build
 
@@ -72,6 +72,7 @@ go build -ldflags="-s -w" -o qubit-ia ./cmd/qubit-ia
 ./qubit-ia models --list
 ./qubit-ia chat
 ./qubit-ia chat --model qwen3.5:4b --workspace .
+./qubit-ia chat --chat-only
 ./qubit-ia chat --skill playwright
 ./qubit-ia web
 ./qubit-ia web --addr 127.0.0.1:8080 --workspace .
@@ -127,6 +128,10 @@ qubit-ia uses a small, dependency-free terminal UI package for its visual identi
 
 The UI is built on the Go standard library and does not require a terminal styling framework.
 
+
+## Chat-only mode
+
+Start `./qubit-ia chat --chat-only` to run a conversation without workspace capabilities. This explicit option overrides model tool-calling support: qubit-ia does not register tool definitions with Ollama and does not create a workspace tool executor for the session. File listing, file reading, file writing, and shell-command execution are therefore unavailable; no approval prompt can enable them. The selected workspace path is ignored in this mode. The terminal displays a persistent `CHAT ONLY` warning. This is an application-level capability restriction, not an operating-system sandbox: the local Ollama service and the qubit-ia process still run with the permissions of the user account.
 
 ## Agent security policy
 
