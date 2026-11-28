@@ -49,7 +49,14 @@ Models without advertised tool calling can still chat, but qubit-ia disables wor
 
 ## Build
 
-From this directory:
+From the repository root, the Invoke tasks can run these commands:
+
+```sh
+inv test
+inv build
+```
+
+`inv build` creates the `qubit-ia/qubit-ia` executable. The equivalent direct Go commands, from this directory, are:
 
 ```sh
 go test ./...
