@@ -1,0 +1,179 @@
+# qubit-ia
+
+qubit-ia is a lightweight Go CLI for working with local language models through [Ollama](https://ollama.com). It provides a conversational coding and QA assistant with workspace-aware tools and explicit approval for file writes and shell commands.
+
+The implementation uses only the Go standard library for its CLI and backend. The optional local web interface uses Preact and Vite.
+
+## Requirements
+
+- Go 1.23 or later
+- Ollama installed and running
+- Node.js and npm (only to build the optional web interface)
+
+## Choose a 4B model
+
+Start Ollama, then launch the interactive model selector:
+
+```sh
+ollama serve
+./qubit-ia models
+```
+
+qubit-ia displays the curated official Ollama Library catalogue, marks models already installed, downloads your selection with progress feedback, and saves it as the default. Use `./qubit-ia models --list` to print the catalogue without selecting a model. Listing works even when Ollama is offline; installed status is then unavailable.
+
+### Chat models
+
+| Model | Focus | Tool calling |
+| --- | --- | --- |
+| `qwen3.5:4b` | Multilingual reasoning, coding, and image input | Yes |
+| `qwen3:4b` | Reasoning, coding, and multilingual chat | Yes |
+| `qwen3-vl:4b` | Vision-language and agent workflows | Yes |
+| `nemotron-3-nano:4b` | Agentic reasoning; 3.5B active parameters in a 30B MoE model | Yes |
+| `bonsai-2:4b` | Efficient ternary-weight multimodal model | Yes |
+| `gemma3:4b` | General chat and image understanding | No |
+| `medgemma1.5:4b` | Medical text and image understanding | No |
+| `translategemma:4b` | Translation across 55 languages | No |
+| `qwen:4b` | Legacy Qwen 1.5 model | No |
+
+### Specialized 4B models
+
+The following official Ollama models are also listed for reference, but cannot be selected as qubit-ia chat models because they return decisions or scores instead of conversational answers:
+
+- `d3:4b`
+- `tev1:4b`
+- `pplx-decider-flash:4b`
+
+The catalogue is a curated snapshot of official Ollama Library entries with an exact `:4b` tag. It does not attempt to index every third-party community fine-tune. Gemma E4B is not included because its Ollama tag is `:e4b`, not `:4b`.
+
+Models without advertised tool calling can still chat, but qubit-ia disables workspace tools for those sessions. You can also use any other model already installed in Ollama with `./qubit-ia chat --model MODEL_NAME`.
+
+## Build
+
+From this directory:
+
+```sh
+go test ./...
+go vet ./...
+go build -ldflags="-s -w" -o qubit-ia ./cmd/qubit-ia
+```
+
+## Usage
+
+```sh
+./qubit-ia help
+./qubit-ia models
+./qubit-ia models --list
+./qubit-ia chat
+./qubit-ia chat --model qwen3.5:4b --workspace .
+./qubit-ia chat --skill playwright
+./qubit-ia web
+./qubit-ia web --addr 127.0.0.1:8080 --workspace .
+./qubit-ia config
+./qubit-ia version
+```
+
+## Local web interface
+
+qubit-ia can expose the same local Ollama agent through a lightweight Preact chat interface. The Go server serves the built frontend and provides the chat API; no Node.js server is needed at runtime.
+
+Build the interface once from the `qubit-ia` directory:
+
+```sh
+cd web
+npm install
+npm run build
+cd ..
+```
+
+Then start qubit-ia from the `qubit-ia` directory:
+
+```sh
+./qubit-ia web
+```
+
+Open [http://127.0.0.1:4173](http://127.0.0.1:4173). The default workspace is the current directory. Use `--workspace PATH` to select another workspace, `--model NAME` to override the configured model, `--think` to enable thinking mode, `--addr HOST:PORT` to change the listening address, or `--web-dir PATH` to select another built frontend directory.
+
+The web interface follows the Foliode chat layout: a centered conversation, restrained message styling, suggestion prompts, a compact composer, and clear loading states. It is built with Preact and has no UI framework dependency.
+
+File writes and shell commands pause the assistant and display an approval card in the conversation. The action only runs after you approve it. Rejecting an action returns a cancellation result to the model. The web server accepts loopback requests only, even if a non-loopback listen address is configured. Conversation history stays in memory and is cleared when the server stops or when you start a new conversation.
+
+The browser interface is local-only. It does not expose a public endpoint and does not add authentication because it is restricted to the local machine. Do not change the loopback protection if you do not understand the security implications.
+
+## Configuration
+
+| Variable | Description | Default |
+| --- | --- | --- |
+| `QUBIT_IA_MODEL` | Default model override | Saved model or `qwen3.5:4b` |
+| `OLLAMA_HOST` | Ollama API base URL | `http://127.0.0.1:11434` |
+| `QUBIT_IA_WEB_DIR` | Optional path to built web assets | `web/dist` |
+
+The selected default model is stored in `~/.config/qubit-ia/config.json`. The `QUBIT_IA_MODEL` environment variable takes precedence over the saved value. Existing `~/.config/qcode` settings and `QCODE_MODEL`/`QCODE_WEB_DIR` variables remain supported for compatibility.
+
+## Terminal experience
+
+qubit-ia uses a small, dependency-free terminal UI package for its visual identity:
+
+- A compact ASCII wordmark with a cyan / violet accent palette.
+- Colored status messages, model selection, tool activity, and download progress.
+- A lightweight thinking spinner while Ollama responds.
+- Plain-text fallback when output is redirected, the terminal is dumb, or `NO_COLOR` is set.
+
+The UI is built on the Go standard library and does not require a terminal styling framework.
+
+## Workspace tools
+
+Models with tool-calling support can request:
+
+- `list_files`: list files in the selected workspace.
+- `read_file`: read a workspace file.
+- `write_file`: create or replace a workspace file after confirmation.
+- `run_cmd`: execute a command in the workspace after confirmation.
+
+The file tools reject paths outside the workspace, including paths that escape through existing symbolic links. Command execution uses the system shell, so review every command carefully before approving it.
+
+## Skills
+
+Load a QA workflow explicitly with `--skill`. The selected prompt is embedded into the binary:
+
+- `./qubit-ia chat --skill playwright`
+- `./qubit-ia chat --skill maestro`
+- `./qubit-ia chat --skill triage`
+
+## Session commands
+
+- `/clear`: clear conversation history held in memory.
+- `/exit`: exit qubit-ia.
+
+Conversation history is not persisted to disk by qubit-ia.
+
+## Safety and resource behavior
+
+- qubit-ia connects only to the configured Ollama HTTP endpoint.
+- Models are downloaded only after the user selects one and confirms the download.
+- It does not start or stop the Ollama daemon.
+- The qubit-ia CLI does not automatically delete models or user data. The explicit `qubit-ia purge` command can remove Ollama models and qubit-ia-specific configuration/cache directories after confirmation.
+- File writes and shell commands require interactive approval.
+- The model context window is capped at 8,192 tokens by default.
+- Chat requests use a one-minute Ollama keep-alive, so an idle model is unloaded automatically instead of occupying memory indefinitely.
+- On macOS, qubit-ia checks `memory_pressure -Q` before launching a model. It requires at least 40% system-wide free memory for models up to 4 GiB, then adds 5 percentage points for each additional 4 GiB of model weights (capped at 95%). If the reading is below the model-specific threshold, qubit-ia refuses to start the chat.
+
+## macOS memory guard
+
+Before starting a chat, qubit-ia reads the system-wide free-memory percentage from macOS `memory_pressure -Q`. Models up to 4 GiB require at least 40% free memory. For each additional 4 GiB of model size, the required margin increases by 5 percentage points, up to 95%. If the check cannot be run or parsed, qubit-ia fails closed rather than launching a model without a reliable reading. This check is macOS-only; other operating systems are unaffected.
+
+## Cleanup
+
+Cleanup is built into the Go CLI:
+
+```sh
+./qubit-ia purge --runtime --dry-run
+./qubit-ia purge --runtime
+./qubit-ia purge --dry-run
+./qubit-ia purge
+```
+
+By default, `purge` unloads models currently loaded in Ollama to release runtime memory (including the in-memory KV cache), removes every model from the configured Ollama instance, and removes qubit-ia configuration and qubit-ia-specific cache directories. Use `--runtime` to only unload models and release runtime memory, `--models` to remove model files, `--config` or `--cache` to select qubit-ia data, and `--dry-run` to preview. Runtime unloading does not delete model files; chat requests also use a one-minute keep-alive so idle models are unloaded automatically. Removing models affects every application that shares the Ollama instance. Destructive operations require an interactive terminal and the exact confirmation `PURGE`. The command never stops Ollama, deletes Ollama shared cache files or logs, or touches other applications' data or project workspaces. Ollama may recreate runtime memory the next time a model is used.
+
+## License
+
+See the repository license, if present.
