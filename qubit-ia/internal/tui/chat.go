@@ -42,7 +42,7 @@ type responseMsg struct {
 	err     error
 }
 type approvalMsg struct {
-	prompt   string
+	action   tools.Action
 	response chan bool
 }
 
@@ -70,12 +70,12 @@ type chatModel struct {
 
 func Run(ctx context.Context, client *ollama.Client, model string, think bool, systemPrompt, workspace string, supportsTools bool) error {
 	var program *tea.Program
-	executor, err := tools.NewWithApproval(workspace, func(prompt string) bool {
+	executor, err := tools.NewWithApproval(workspace, func(action tools.Action) bool {
 		if program == nil {
 			return false
 		}
 		response := make(chan bool, 1)
-		program.Send(approvalMsg{prompt: prompt, response: response})
+		program.Send(approvalMsg{action: action, response: response})
 		select {
 		case approved := <-response:
 			return approved
@@ -411,8 +411,9 @@ func (m chatModel) View() string {
 	footer := mutedStyle.Render(strings.Repeat("─", width)) + "\n"
 	switch {
 	case m.pendingApproval != nil:
-		footer += errorStyle.Render("! Confirmation required: " + m.pendingApproval.prompt)
-		footer += "\n" + mutedStyle.Render("[y] approve · [n] reject")
+		footer += errorStyle.Render("! ACTION APPROVAL REQUIRED")
+		footer += "\n" + mutedStyle.Render(m.pendingApproval.action.String())
+		footer += "\n" + mutedStyle.Render("[y/enter] approve · [n/esc] reject")
 	case m.statusError:
 		footer += errorStyle.Render("! " + m.status)
 	case m.busy:

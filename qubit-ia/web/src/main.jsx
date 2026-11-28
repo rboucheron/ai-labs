@@ -55,7 +55,7 @@ function App() {
       while (!finished) {
         try {
           const approval = await request("/api/approval")
-          if (approval.pending) setPending(approval.prompt)
+          if (approval.pending) setPending(approval.action)
         } catch (_err) {}
         await new Promise((resolve) => setTimeout(resolve, 450))
       }
@@ -153,7 +153,16 @@ function App() {
           {pending && (
             <section class="approval">
               <div class="approval-heading"><span class="approval-icon">!</span><div><strong>Approval required</strong><p>qubit-ia wants to perform an action in your workspace.</p></div></div>
-              <pre>{pending}</pre>
+              <div class="approval-details">
+                <div><span>Action</span><strong>{pending.summary}</strong></div>
+                <div><span>Tool</span><strong>{pending.tool}</strong></div>
+                <div><span>Risk</span><strong class={"risk-" + pending.risk}>{(pending.risk || "unknown").toUpperCase()}</strong></div>
+                <div><span>Workspace</span><code>{pending.workspace}</code></div>
+                {pending.target && <div><span>Target</span><code>{pending.target}</code></div>}
+                {pending.command && <div class="approval-command"><span>Exact command</span><pre>{pending.command}</pre></div>}
+                {pending.reason && <p class="approval-reason">{pending.reason}</p>}
+                {pending.preview && <div class="approval-command"><span>Content preview</span><pre>{pending.preview}</pre></div>}
+              </div>
               <div class="approval-actions">
                 <button class="button button-quiet" onClick={() => void decide(false)}>Reject</button>
                 <button class="button button-primary" onClick={() => void decide(true)}>Approve action</button>

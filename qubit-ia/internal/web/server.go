@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +34,7 @@ type Server struct {
 }
 
 type pendingApproval struct {
-	prompt string
+	action tools.Action
 	result chan bool
 }
 
@@ -81,6 +82,19 @@ func (s *Server) Handler() http.Handler {
 		if !isLoopbackRequest(r) {
 			http.Error(w, "qubit-ia only accepts local connections.", http.StatusForbidden)
 			return
+		}
+		if r.Method == http.MethodPost && (r.URL.Path == "/api/chat" || r.URL.Path == "/api/reset" || r.URL.Path == "/api/approval") {
+			if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+				http.Error(w, "Cross-origin requests are not allowed.", http.StatusForbidden)
+				return
+			}
+			if origin := r.Header.Get("Origin"); origin != "" {
+				parsed, err := url.Parse(origin)
+				if err != nil || parsed.Scheme != "http" || parsed.Host != r.Host {
+					http.Error(w, "Cross-origin requests are not allowed.", http.StatusForbidden)
+					return
+				}
+			}
 		}
 		mux.ServeHTTP(w, r)
 	})
@@ -133,8 +147,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	s.chatMu.Lock()
 	defer s.chatMu.Unlock()
 	s.history = append(s.history, ollama.Message{Role: "user", Content: input.Message})
-	executor, err := tools.NewWithApproval(s.workspace, func(prompt string) bool {
-		return s.requestApproval(r.Context(), prompt)
+	executor, err := tools.NewWithApproval(s.workspace, func(action tools.Action) bool {
+		return s.requestApproval(r.Context(), action)
 	})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -168,8 +182,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"answer": "Tool-call limit reached for this turn. Please narrow the request."})
 }
 
-func (s *Server) requestApproval(ctx context.Context, prompt string) bool {
-	pending := &pendingApproval{prompt: prompt, result: make(chan bool, 1)}
+func (s *Server) requestApproval(ctx context.Context, action tools.Action) bool {
+	pending := &pendingApproval{action: action, result: make(chan bool, 1)}
 	s.pendingMu.Lock()
 	if s.pending != nil {
 		s.pendingMu.Unlock()
@@ -200,7 +214,7 @@ func (s *Server) handleGetApproval(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"pending": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"pending": true, "prompt": s.pending.prompt})
+	writeJSON(w, http.StatusOK, map[string]any{"pending": true, "action": s.pending.action})
 }
 
 func (s *Server) handlePostApproval(w http.ResponseWriter, r *http.Request) {
