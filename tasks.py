@@ -82,7 +82,7 @@ def run(c, args=""):
         "dry_run": "Run tests and build the requested version without publishing to GitHub.",
     },
 )
-def release(c, version, notes="", dry_run=False):
+def qia_release(c, version, notes="", dry_run=False):
     """Test, build, and publish a new GitHub release for qubit-ia."""
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise Exit("Error: release version must use the format '1.2.3'.", code=1)
