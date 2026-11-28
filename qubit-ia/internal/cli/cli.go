@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/catalog"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/config"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/memoryguard"
+	"github.com/rboucheron/AI-Labs/qubit-ia/internal/modelselector"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/ollama"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/skills"
 	"github.com/rboucheron/AI-Labs/qubit-ia/internal/tools"
@@ -77,30 +77,24 @@ func runModels(ctx context.Context, args []string) error {
 		}
 	}
 
-	ui.Banner(os.Stdout, version)
 	entries := catalog.ChatModels()
-	printModelCatalogue(entries, installed, cfg.Model)
 	if *listOnly {
+		ui.Banner(os.Stdout, version)
+		printModelCatalogue(entries, installed, cfg.Model)
 		return nil
 	}
 
-	reader := bufio.NewReader(os.Stdin)
-	ui.Prompt(os.Stdout, fmt.Sprintf("Select a model [1-%d] (Enter to cancel) ›", len(entries)))
-	line, err := reader.ReadString('\n')
-	if err != nil && line == "" {
-		return fmt.Errorf("read model selection: %w", err)
+	index, selectedOK, err := modelselector.Select(entries, installed, cfg.Model)
+	if err != nil {
+		return err
 	}
-	line = strings.TrimSpace(line)
-	if line == "" || strings.EqualFold(line, "q") {
+	if !selectedOK {
 		fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Selection cancelled."))
 		return nil
 	}
-	choice, err := strconv.Atoi(line)
-	if err != nil || choice < 1 || choice > len(entries) {
-		return fmt.Errorf("invalid selection %q: choose a number between 1 and %d", line, len(entries))
-	}
+	selected := entries[index]
+	reader := bufio.NewReader(os.Stdin)
 
-	selected := entries[choice-1]
 	if !isInstalled(installed, selected.Name) {
 		ui.Prompt(os.Stdout, fmt.Sprintf("%s is not installed. Download it? [Y/n] ›", selected.Name))
 		answer, readErr := reader.ReadString('\n')
