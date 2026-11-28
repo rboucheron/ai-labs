@@ -21,7 +21,7 @@ import (
 	webui "github.com/rboucheron/AI-Labs/qubit-ia/internal/web"
 )
 
-const version = "0.2.0"
+var version = "dev"
 
 func Run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
