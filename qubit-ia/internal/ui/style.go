@@ -48,7 +48,14 @@ func Error(w io.Writer, value string) string   { return paint(w, red, value) }
 func Strong(w io.Writer, value string) string  { return paint(w, bold, value) }
 
 func Banner(w io.Writer, version string) {
-	logo := []string{"  q u b i t - i a"}
+	logo := []string{
+		"   ██████╗",
+		"  ██╔═══██╗",
+		"  ██║   ██║",
+		"  ██║▄▄ ██║",
+		"  ╚██████╔╝",
+		"   ╚══▀▀═╝",
+	}
 	for i, line := range logo {
 		if Enabled(w) {
 			color := cyan
@@ -60,7 +67,7 @@ func Banner(w io.Writer, version string) {
 			fmt.Fprintln(w, line)
 		}
 	}
-	fmt.Fprintf(w, "  %s  %s\n\n", Strong(w, "LOCAL AI • DEVELOPER TOOLKIT"), Muted(w, "v"+version))
+	fmt.Fprintf(w, "  %s  %s\n\n", Strong(w, "qubit-ia · local ai toolkit"), Muted(w, "v"+version))
 }
 
 func Section(w io.Writer, title string) {
