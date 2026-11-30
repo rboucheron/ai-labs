@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/catalog"
@@ -80,6 +79,3 @@ func isGuardRejection(result string) bool {
 // Compile-time assertion that the adapter satisfies the ticket runner contract.
 var _ runner.AgentExecutor = (*TicketExecutor)(nil)
 
-// Keep io imported as a compile-time reminder that execution logs are plain
-// output streams and intentionally never connected to the interactive terminal.
-var _ io.Writer
