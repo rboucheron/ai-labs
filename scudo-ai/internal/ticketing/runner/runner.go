@@ -74,8 +74,10 @@ func (r *TicketRunner) Run(ctx context.Context, id, model, workspace string) (ti
 	execCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	result, execErr := r.executor.Execute(execCtx, ExecutionRequest{Workspace:workspace, Model:model, Prompt:prompt})
-	if execCtx.Err() != nil {
+	if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 		execErr = fmt.Errorf("%w: %v", ErrExecutionTimeout, execCtx.Err())
+	} else if execCtx.Err() != nil {
+		execErr = execCtx.Err()
 	}
 	if execErr != nil {
 		reason := execErr.Error()
