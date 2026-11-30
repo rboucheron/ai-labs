@@ -128,6 +128,12 @@ func (o *Orchestrator) Run(ctx context.Context, options Options, progress func(O
 		model:=strings.TrimSpace(options.Model)
 		if model=="" { model=ticket.AssignedModel }
 		updated,runErr:=o.runner.Run(ctx,ticket.ID,model,workspace)
+		if updated.ID=="" { updated=ticket }
+		if runErr!=nil && updated.Status!=ticketing.StatusFailed {
+			updated.Status=ticketing.StatusFailed
+			updated.ExecutionLog=strings.TrimSpace(updated.ExecutionLog+"\nBatch execution failed: "+runErr.Error())
+			if persisted,persistErr:=o.store.Update(updated); persistErr==nil { updated=persisted } else { runErr=fmt.Errorf("%v; persist FAILED status: %w",runErr,persistErr) }
+		}
 		outcome:=Outcome{Ticket:updated,Workspace:workspace}
 		summary.Processed++
 		if runErr!=nil {
