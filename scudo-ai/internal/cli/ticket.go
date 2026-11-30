@@ -222,6 +222,7 @@ func runTicketBatch(ctx context.Context, args []string) error {
 		DryRun: *dryRun,
 		Workspace: root,
 	}
+	if options.Model == "" { options.Model = config.Load().Model }
 	if *branchPerTicket { options.WorkspaceHook = ticketBatch.GitWorktreeHook{} }
 	if *dryRun {
 		fmt.Fprintf(os.Stdout, "%s\n", ui.Accent(os.Stdout, "▶ Planned ticket batch"))
