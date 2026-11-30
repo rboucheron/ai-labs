@@ -152,12 +152,6 @@ func runTicketTask(ctx context.Context, args []string) error {
 	}
 
 	client := ollama.New(config.Load().Host)
-	if err := client.Available(ctx); err != nil {
-		return fmt.Errorf("%w. Start Ollama with 'ollama serve'.", err)
-	}
-	_, err = ensureModel(ctx, client, model)
-	if err != nil { return err }
-
 	executor := agent.NewTicketExecutor(client)
 	runner, err := ticketRunner.New(store, executor, *timeout, status)
 	if err != nil { return err }
