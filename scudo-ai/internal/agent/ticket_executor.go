@@ -70,7 +70,7 @@ func (e *TicketExecutor) Execute(ctx context.Context, request runner.ExecutionRe
 		for _,call:=range message.ToolCalls {
 			if err:=ctx.Err(); err!=nil { return runner.ExecutionResult{Log:log.String(),Summary:summary},err }
 			name:=call.Function.Name
-			result:=executor.Execute(name,call.Function.Arguments)
+			result:=executor.ExecuteContext(ctx,name,call.Function.Arguments)
 			fmt.Fprintf(&log,"[%d] %s\n%s\n",iteration+1,name,result)
 			if isGuardRejection(result) {
 				return runner.ExecutionResult{Log:log.String()},fmt.Errorf("security guard rejected %s: %s",name,result)
