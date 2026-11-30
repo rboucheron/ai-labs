@@ -12,7 +12,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/agent"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/config"
-	"github.com/rboucheron/AI-Labs/scudo-ai/internal/memoryguard"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ollama"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing"
 	ticketRunner "github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing/runner"
@@ -156,13 +155,8 @@ func runTicketTask(ctx context.Context, args []string) error {
 	if err := client.Available(ctx); err != nil {
 		return fmt.Errorf("%w. Start Ollama with 'ollama serve'.", err)
 	}
-	modelInfo, err := ensureModel(ctx, client, model)
+	_, err = ensureModel(ctx, client, model)
 	if err != nil { return err }
-	memory, supported, err := memoryguard.Check(ctx, modelInfo.Size)
-	if err != nil { return err }
-	if supported && memory.FreePercent < memory.RequiredPercent {
-		return fmt.Errorf("model launch blocked: only %d%% free memory; %s requires at least %d%%", memory.FreePercent, modelInfo.Name, memory.RequiredPercent)
-	}
 
 	executor := agent.NewTicketExecutor(client)
 	runner, err := ticketRunner.New(store, executor, *timeout, status)
