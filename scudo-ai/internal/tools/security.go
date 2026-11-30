@@ -74,7 +74,7 @@ var blockedCommands = map[string]string{
 
 func parseCommandLine(command string) ([]string, error) {
 	if strings.TrimSpace(command) == "" { return nil, fmt.Errorf("command cannot be empty") }
-	if strings.ContainsAny(command, ";|&<>$`\\n\r") {
+	if strings.ContainsAny(command, ";|&<>$`\n\r") {
 		return nil, fmt.Errorf("shell operators, substitutions, redirections and escapes are forbidden; request one simple command at a time")
 	}
 	var args []string
