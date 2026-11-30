@@ -50,7 +50,7 @@ func runTicket(ctx context.Context, args []string) error {
 	case "run":
 		return runTicketTask(ctx, args[1:])
 	default:
-		return fmt.Errorf("unknown ticket command %q (expected init, create, edit, list)", args[0])
+		return fmt.Errorf("unknown ticket command %q (expected init, create, edit, list, run)", args[0])
 	}
 }
 
