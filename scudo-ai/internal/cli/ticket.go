@@ -13,7 +13,7 @@ import (
 
 func runTicket(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: scudo-ai ticket <init|create|edit <id>|list>")
+		return fmt.Errorf("usage: scudo-ai ticket <init|create|edit <id>|list|run>")
 	}
 	switch args[0] {
 	case "init":
