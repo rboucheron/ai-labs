@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/catalog"
+	"github.com/rboucheron/AI-Labs/scudo-ai/internal/memoryguard"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ollama"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing/runner"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/tools"
@@ -28,6 +29,18 @@ func (e *TicketExecutor) Execute(ctx context.Context, request runner.ExecutionRe
 	model,known:=catalog.Find(request.Model)
 	if known && !model.SupportsTools {
 		return runner.ExecutionResult{},fmt.Errorf("model %q does not support tool calling; autonomous execution requires a tool-capable model",request.Model)
+	}
+	installed,err:=e.client.ListModels(ctx)
+	if err!=nil { return runner.ExecutionResult{},fmt.Errorf("inspect installed Ollama models: %w",err) }
+	var modelSize int64
+	for _,candidate:=range installed {
+		if candidate.Name==request.Model || candidate.Name==request.Model+":latest" { modelSize=candidate.Size; break }
+	}
+	if modelSize==0 { return runner.ExecutionResult{},fmt.Errorf("model %q is not installed",request.Model) }
+	memory,supported,err:=memoryguard.Check(ctx,modelSize)
+	if err!=nil { return runner.ExecutionResult{},fmt.Errorf("check model memory requirements: %w",err) }
+	if supported && memory.FreePercent<memory.RequiredPercent {
+		return runner.ExecutionResult{},fmt.Errorf("model launch blocked by memory guard: %d%% free memory; %s requires at least %d%%",memory.FreePercent,request.Model,memory.RequiredPercent)
 	}
 	executor,err:=tools.NewWithApproval(request.Workspace,func(action tools.Action) bool {
 		// Headless ticket execution auto-approves the action request, but never
