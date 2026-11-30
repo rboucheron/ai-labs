@@ -275,7 +275,7 @@ func usage() {
 	fmt.Println("  scudo-ai web [--model NAME] [--think] [--workspace PATH] [--addr HOST:PORT] [--web-dir PATH]")
 	fmt.Println("  scudo-ai models [--list]")
 	fmt.Println("  scudo-ai purge [--runtime] [--models] [--config] [--cache] [--dry-run]")
-	fmt.Println("  scudo-ai ticket init | create | edit <id> | list | run <id> [--model NAME] [--timeout 30m]")
+	fmt.Println("  scudo-ai ticket init | create | edit <id> | list | run <id> [--model NAME] [--timeout 30m] | run-all [--priority HIGH] [--limit N] [--dry-run] [--git-branch-per-ticket]")
 	fmt.Println("  scudo-ai config")
 	fmt.Println("  scudo-ai version")
 	fmt.Println("  scudo-ai help")

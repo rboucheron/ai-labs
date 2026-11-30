@@ -14,6 +14,7 @@ import (
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/config"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ollama"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing"
+ ticketBatch "github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing/batch"
 	ticketRunner "github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing/runner"
 	ticketui "github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing/tui"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ui"
@@ -21,7 +22,7 @@ import (
 
 func runTicket(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: scudo-ai ticket <init|create|edit <id>|list|run>")
+		return fmt.Errorf("usage: scudo-ai ticket <init|create|edit <id>|list|run|run-all>")
 	}
 	switch args[0] {
 	case "init":
@@ -48,8 +49,10 @@ func runTicket(ctx context.Context, args []string) error {
 		return listTickets()
 	case "run":
 		return runTicketTask(ctx, args[1:])
+	case "run-all", "night-shift":
+		return runTicketBatch(ctx, args[1:])
 	default:
-		return fmt.Errorf("unknown ticket command %q (expected init, create, edit, list, run)", args[0])
+		return fmt.Errorf("unknown ticket command %q (expected init, create, edit, list, run, run-all)", args[0])
 	}
 }
 
@@ -183,4 +186,62 @@ func reorderTicketRunArgs(args []string) []string {
 		positional = append(positional, arg)
 	}
 	return append(options, positional...)
+}
+
+
+// runTicketBatch processes the TODO backlog sequentially and always writes a
+// Markdown report after a completed (non dry-run) batch.
+func runTicketBatch(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("ticket run-all", flag.ContinueOnError)
+	priority := flags.String("priority", "", "Minimum priority: LOW, MEDIUM, HIGH or CRITICAL")
+	limit := flags.Int("limit", 0, "Maximum number of TODO tickets to execute (0 = unlimited)")
+	model := flags.String("model", "", "Default Ollama model for tickets without an assignment")
+	dryRun := flags.Bool("dry-run", false, "Show the execution order without starting the agent")
+	branchPerTicket := flags.Bool("git-branch-per-ticket", false, "Create an isolated Git branch and worktree for every ticket")
+	if err := flags.Parse(reorderTicketRunArgs(args)); err != nil { return err }
+	if flags.NArg() != 0 { return fmt.Errorf("usage: scudo-ai ticket run-all [--priority LOW|MEDIUM|HIGH|CRITICAL] [--limit N] [--model NAME] [--dry-run] [--git-branch-per-ticket]") }
+	if *limit < 0 { return fmt.Errorf("--limit cannot be negative") }
+	minPriority := ticketing.Priority(strings.ToUpper(strings.TrimSpace(*priority)))
+	if minPriority != "" && minPriority != ticketing.PriorityLow && minPriority != ticketing.PriorityMedium && minPriority != ticketing.PriorityHigh && minPriority != ticketing.PriorityCritical {
+		return fmt.Errorf("invalid --priority %q: expected LOW, MEDIUM, HIGH or CRITICAL", *priority)
+	}
+	root, store, err := openTicketStore()
+	if err != nil { return err }
+	defer store.Close()
+
+	client := ollama.New(config.Load().Host)
+	executor := agent.NewTicketExecutor(client)
+	runner, err := ticketRunner.New(store, executor, 30*time.Minute, ticketing.StatusReview)
+	if err != nil { return err }
+	orchestrator, err := ticketBatch.New(store, runner)
+	if err != nil { return err }
+	options := ticketBatch.Options{
+		MinPriority: minPriority,
+		Limit: *limit,
+		Model: strings.TrimSpace(*model),
+		DryRun: *dryRun,
+		Workspace: root,
+	}
+	if options.Model == "" { options.Model = config.Load().Model }
+	if *branchPerTicket { options.WorkspaceHook = ticketBatch.GitWorktreeHook{} }
+	if *dryRun {
+		fmt.Fprintf(os.Stdout, "%s\n", ui.Accent(os.Stdout, "▶ Planned ticket batch"))
+	} else {
+		fmt.Fprintf(os.Stdout, "%s\n", ui.Accent(os.Stdout, "▶ Starting ticket batch"))
+	}
+	summary, err := orchestrator.Run(ctx, options, func(outcome ticketBatch.Outcome) {
+		switch outcome.Status {
+		case "SUCCESS":
+			fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓"), outcome.Ticket.Title)
+		case "FAILED":
+			fmt.Fprintf(os.Stdout, "%s %s — %s\n", ui.Error(os.Stdout, "✗"), outcome.Ticket.Title, outcome.Reason)
+		case "PLANNED":
+			fmt.Fprintf(os.Stdout, "%s %s · %s\n", ui.Muted(os.Stdout, "→"), outcome.Ticket.Title, outcome.Ticket.Priority)
+		}
+	})
+	if err != nil { return err }
+	fmt.Fprintf(os.Stdout, "\nProcessed: %d · Success: %d · Failed: %d · Skipped: %d\n", summary.Processed, summary.Succeeded, summary.Failed, summary.Skipped)
+	if summary.ReportPath != "" { fmt.Fprintf(os.Stdout, "Report: %s\n", summary.ReportPath) }
+	if summary.Failed > 0 { return fmt.Errorf("ticket batch completed with %d failure(s); see report", summary.Failed) }
+	return nil
 }
