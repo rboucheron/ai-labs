@@ -22,7 +22,7 @@ func (s *memoryStore) Update(ticket ticketing.Ticket) (ticketing.Ticket,error) {
 type fakeRunner struct { calls []string }
 func (r *fakeRunner) Run(_ context.Context,id,model,workspace string) (ticketing.Ticket,error) {
 	r.calls=append(r.calls,id)
-	for _,ticket:=range []ticketing.Ticket{{ID:"high-old",Title:"High old",Priority:ticketing.PriorityHigh},{ID:"critical",Title:"Critical",Priority:ticketing.PriorityCritical},{ID:"high-new",Title:"High new",Priority:ticketing.PriorityHigh}} {
+	for _,ticket:=range []ticketing.Ticket{{ID:"high-old",Title:"High old",Priority:ticketing.PriorityHigh},{ID:"critical",Title:"Critical",Priority:ticketing.PriorityCritical},{ID:"high-new",Title:"High new",Priority:ticketing.PriorityHigh},{ID:"low",Title:"Low",Priority:ticketing.PriorityLow}} {
 		if ticket.ID==id {
 			if id=="high-old" { ticket.Status=ticketing.StatusFailed; ticket.ExecutionLog="guard blocked"; return ticket,errors.New("guard blocked") }
 			ticket.Status=ticketing.StatusReview
