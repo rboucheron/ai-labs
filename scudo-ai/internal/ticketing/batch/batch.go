@@ -126,8 +126,8 @@ func (o *Orchestrator) Run(ctx context.Context, options Options, progress func(O
 			}
 			workspace=prepared
 		}
-		model:=strings.TrimSpace(options.Model)
-		if model=="" { model=ticket.AssignedModel }
+		model:=strings.TrimSpace(ticket.AssignedModel)
+		if model=="" { model=strings.TrimSpace(options.Model) }
 		updated,runErr:=o.runner.Run(ctx,ticket.ID,model,workspace)
 		if updated.ID=="" { updated=ticket }
 		if runErr!=nil && updated.Status!=ticketing.StatusFailed {
@@ -137,6 +137,7 @@ func (o *Orchestrator) Run(ctx context.Context, options Options, progress func(O
 		}
 		if status, statusErr := inspectGitStatus(ctx, workspace); statusErr == nil && status != "" {
 			updated.ExecutionLog = strings.TrimSpace(updated.ExecutionLog + "\nGit status after execution (changes retained; no destructive reset performed):\n" + status)
+			if persisted,persistErr:=o.store.Update(updated); persistErr==nil { updated=persisted }
 		}
 		outcome:=Outcome{Ticket:updated,Workspace:workspace}
 		summary.Processed++
