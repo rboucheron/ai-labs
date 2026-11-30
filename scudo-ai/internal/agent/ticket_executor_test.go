@@ -17,6 +17,10 @@ func TestTicketExecutorKeepsSecretPathGuardActive(t *testing.T) {
 	if err:=os.WriteFile(workspace+"/.env",[]byte("TOKEN=do-not-read"),0600); err!=nil { t.Fatal(err) }
 	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
 		w.Header().Set("Content-Type","application/json")
+		if r.URL.Path=="/api/tags" {
+			_,_=w.Write([]byte(`{"models":[{"name":"qwen3.5:4b","size":1000}]}`))
+			return
+		}
 		_,_=w.Write([]byte(`{"message":{"role":"assistant","tool_calls":[{"function":{"name":"read_file","arguments":{"path":".env"}}}]}}`))
 	}))
 	defer server.Close()
