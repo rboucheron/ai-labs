@@ -37,7 +37,7 @@ func Run(ctx context.Context, args []string) error {
 	case "purge":
 		return runPurge(ctx, args[1:])
 	case "ticket":
-		return runTicket(args[1:])
+		return runTicket(ctx, args[1:])
 	case "config":
 		cfg := config.Load()
 		ui.Section(os.Stdout, "Configuration")
@@ -275,7 +275,7 @@ func usage() {
 	fmt.Println("  scudo-ai web [--model NAME] [--think] [--workspace PATH] [--addr HOST:PORT] [--web-dir PATH]")
 	fmt.Println("  scudo-ai models [--list]")
 	fmt.Println("  scudo-ai purge [--runtime] [--models] [--config] [--cache] [--dry-run]")
-	fmt.Println("  scudo-ai ticket init | create | edit <id> | list")
+	fmt.Println("  scudo-ai ticket init | create | edit <id> | list | run <id> [--model NAME] [--timeout 30m]")
 	fmt.Println("  scudo-ai config")
 	fmt.Println("  scudo-ai version")
 	fmt.Println("  scudo-ai help")

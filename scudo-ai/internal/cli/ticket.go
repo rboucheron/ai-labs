@@ -1,19 +1,27 @@
 package cli
 
 import (
+	"context"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rboucheron/AI-Labs/scudo-ai/internal/agent"
+	"github.com/rboucheron/AI-Labs/scudo-ai/internal/config"
+	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ollama"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing"
+	ticketRunner "github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing/runner"
 	ticketui "github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing/tui"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ui"
 )
 
-func runTicket(args []string) error {
+func runTicket(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: scudo-ai ticket <init|create|edit <id>|list>")
+		return fmt.Errorf("usage: scudo-ai ticket <init|create|edit <id>|list|run>")
 	}
 	switch args[0] {
 	case "init":
@@ -38,8 +46,10 @@ func runTicket(args []string) error {
 	case "list", "backlog":
 		if len(args) != 1 { return fmt.Errorf("usage: scudo-ai ticket list") }
 		return listTickets()
+	case "run":
+		return runTicketTask(ctx, args[1:])
 	default:
-		return fmt.Errorf("unknown ticket command %q (expected init, create, edit, list)", args[0])
+		return fmt.Errorf("unknown ticket command %q (expected init, create, edit, list, run)", args[0])
 	}
 }
 
@@ -111,4 +121,66 @@ func listTickets() error {
 		}
 	}
 	return nil
+}
+
+
+// runTicketTask executes a ticket headlessly through the guarded local agent.
+func runTicketTask(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("ticket run", flag.ContinueOnError)
+	modelFlag := flags.String("model", "", "Ollama model name (defaults to ticket assignment, then scudo-ai config)")
+	timeout := flags.Duration("timeout", 30*time.Minute, "Maximum execution time (e.g. 45m, 2h)")
+	success := flags.String("on-success", "review", "Ticket status after success: review or done")
+	if err := flags.Parse(reorderTicketRunArgs(args)); err != nil { return err }
+	if flags.NArg() != 1 { return fmt.Errorf("usage: scudo-ai ticket run <ticket-id> [--model NAME] [--timeout 30m] [--on-success review|done]") }
+	if *timeout <= 0 { return fmt.Errorf("timeout must be positive") }
+
+	root, store, err := openTicketStore()
+	if err != nil { return err }
+	defer store.Close()
+	id := flags.Arg(0)
+	ticket, err := store.GetByID(id)
+	if err != nil { return err }
+
+	model := strings.TrimSpace(*modelFlag)
+	if model == "" { model = strings.TrimSpace(ticket.AssignedModel) }
+	if model == "" { model = config.Load().Model }
+	status := ticketing.StatusReview
+	switch strings.ToLower(strings.TrimSpace(*success)) {
+	case "review": status = ticketing.StatusReview
+	case "done": status = ticketing.StatusDone
+	default: return fmt.Errorf("invalid --on-success value %q: expected review or done", *success)
+	}
+
+	client := ollama.New(config.Load().Host)
+	executor := agent.NewTicketExecutor(client)
+	runner, err := ticketRunner.New(store, executor, *timeout, status)
+	if err != nil { return err }
+	fmt.Fprintf(os.Stdout, "%s %s · model %s · timeout %s\n",
+		ui.Accent(os.Stdout, "▶ Running ticket"), ticket.Title, model, timeout.String())
+	updated, runErr := runner.Run(ctx, id, model, root)
+	if runErr != nil {
+		fmt.Fprintf(os.Stdout, "%s %s\n", ui.Error(os.Stdout, "Ticket failed:"), runErr)
+		fmt.Fprintf(os.Stdout, "  Status: %s\n  Execution log: .ticket-ai/tickets.db\n", updated.Status)
+		return runErr
+	}
+	fmt.Fprintf(os.Stdout, "%s %s · status %s\n", ui.Success(os.Stdout, "✓ Ticket execution completed:"), updated.Title, updated.Status)
+	fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, updated.ExecutionLog))
+	return nil
+}
+
+func reorderTicketRunArgs(args []string) []string {
+	var options, positional []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if strings.HasPrefix(arg, "-") {
+			options = append(options, arg)
+			if !strings.Contains(arg, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				options = append(options, args[i])
+			}
+			continue
+		}
+		positional = append(positional, arg)
+	}
+	return append(options, positional...)
 }
