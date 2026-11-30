@@ -11,7 +11,7 @@ import (
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ui"
 )
 
-func runTicket(args []string) error {
+func runTicket(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: scudo-ai ticket <init|create|edit <id>|list>")
 	}
@@ -110,5 +110,61 @@ func listTickets() error {
 			fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Ticket updated:"), updated.Title)
 		}
 	}
+	return nil
+}
+
+
+// runTicketTask executes a ticket headlessly through the guarded local agent.
+func runTicketTask(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("ticket run", flag.ContinueOnError)
+	modelFlag := flags.String("model", "", "Ollama model name (defaults to ticket assignment, then scudo-ai config)")
+	timeout := flags.Duration("timeout", 30*time.Minute, "Maximum execution time (e.g. 45m, 2h)")
+	success := flags.String("on-success", "review", "Ticket status after success: review or done")
+	if err := flags.Parse(args); err != nil { return err }
+	if flags.NArg() != 1 { return fmt.Errorf("usage: scudo-ai ticket run <ticket-id> [--model NAME] [--timeout 30m] [--on-success review|done]") }
+	if *timeout <= 0 { return fmt.Errorf("timeout must be positive") }
+
+	root, store, err := openTicketStore()
+	if err != nil { return err }
+	defer store.Close()
+	id := flags.Arg(0)
+	ticket, err := store.GetByID(id)
+	if err != nil { return err }
+
+	model := strings.TrimSpace(*modelFlag)
+	if model == "" { model = strings.TrimSpace(ticket.AssignedModel) }
+	if model == "" { model = config.Load().Model }
+	status := ticketing.StatusReview
+	switch strings.ToLower(strings.TrimSpace(*success)) {
+	case "review": status = ticketing.StatusReview
+	case "done": status = ticketing.StatusDone
+	default: return fmt.Errorf("invalid --on-success value %q: expected review or done", *success)
+	}
+
+	client := ollama.New(config.Load().Host)
+	if err := client.Available(ctx); err != nil {
+		return fmt.Errorf("%w. Start Ollama with 'ollama serve'.", err)
+	}
+	modelInfo, err := ensureModel(ctx, client, model)
+	if err != nil { return err }
+	memory, supported, err := memoryguard.Check(ctx, modelInfo.Size)
+	if err != nil { return err }
+	if supported && memory.FreePercent < memory.RequiredPercent {
+		return fmt.Errorf("model launch blocked: only %d%% free memory; %s requires at least %d%%", memory.FreePercent, modelInfo.Name, memory.RequiredPercent)
+	}
+
+	executor := agent.NewTicketExecutor(client)
+	runner, err := ticketRunner.New(store, executor, *timeout, status)
+	if err != nil { return err }
+	fmt.Fprintf(os.Stdout, "%s %s · model %s · timeout %s\n",
+		ui.Accent(os.Stdout, "▶ Running ticket"), ticket.Title, model, timeout.String())
+	updated, runErr := runner.Run(ctx, id, model, root)
+	if runErr != nil {
+		fmt.Fprintf(os.Stdout, "%s %s\n", ui.Error(os.Stdout, "Ticket failed:"), runErr)
+		fmt.Fprintf(os.Stdout, "  Status: %s\n  Execution log: .ticket-ai/tickets.db\n", updated.Status)
+		return runErr
+	}
+	fmt.Fprintf(os.Stdout, "%s %s · status %s\n", ui.Success(os.Stdout, "✓ Ticket execution completed:"), updated.Title, updated.Status)
+	fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, updated.ExecutionLog))
 	return nil
 }
