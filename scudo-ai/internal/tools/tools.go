@@ -108,7 +108,7 @@ func (e *Executor) Execute(name string, args map[string]any) string {
 		if err != nil || relative == "." || !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && relative != ".." {
 			return "Command blocked: executables located inside the workspace are not trusted."
 		}
-		cmd := exec.Command(executable, argv[1:]...)
+		cmd := exec.CommandContext(ctx, executable, argv[1:]...)
 		cmd.Dir = e.root
 		var output bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &output, &output
