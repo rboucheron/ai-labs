@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -134,6 +135,9 @@ func (o *Orchestrator) Run(ctx context.Context, options Options, progress func(O
 			updated.ExecutionLog=strings.TrimSpace(updated.ExecutionLog+"\nBatch execution failed: "+runErr.Error())
 			if persisted,persistErr:=o.store.Update(updated); persistErr==nil { updated=persisted } else { runErr=fmt.Errorf("%v; persist FAILED status: %w",runErr,persistErr) }
 		}
+		if status, statusErr := inspectGitStatus(ctx, workspace); statusErr == nil && status != "" {
+			updated.ExecutionLog = strings.TrimSpace(updated.ExecutionLog + "\nGit status after execution (changes retained; no destructive reset performed):\n" + status)
+		}
 		outcome:=Outcome{Ticket:updated,Workspace:workspace}
 		summary.Processed++
 		if runErr!=nil {
@@ -174,4 +178,14 @@ func FormatReport(summary Summary) string {
 func validPriority(p ticketing.Priority) bool { return priorityRank(p)>0 }
 func priorityRank(p ticketing.Priority) int {
 	switch p { case ticketing.PriorityCritical:return 4; case ticketing.PriorityHigh:return 3; case ticketing.PriorityMedium:return 2; case ticketing.PriorityLow:return 1; default:return 0 }
+}
+
+
+// inspectGitStatus records workspace mutations without deleting or resetting
+// files. A non-Git workspace is valid and simply has no status snapshot.
+func inspectGitStatus(ctx context.Context, workspace string) (string,error) {
+	cmd:=exec.CommandContext(ctx,"git","-C",workspace,"status","--short","--untracked-files=normal")
+	output,err:=cmd.CombinedOutput()
+	if err!=nil { return "",nil }
+	return strings.TrimSpace(string(output)),nil
 }
