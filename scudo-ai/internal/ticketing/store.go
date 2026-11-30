@@ -169,7 +169,12 @@ func Open(rootPath string) (*Store, error) {
 	if err != nil || !info.IsDir() {
 		return nil, ErrNotInitialized
 	}
-	db, err := sql.Open("sqlite", filepath.Join(dataDir, databaseName))
+	dbPath := filepath.Join(dataDir, databaseName)
+	dbInfo, err := os.Stat(dbPath)
+	if err != nil || !dbInfo.Mode().IsRegular() {
+		return nil, ErrNotInitialized
+	}
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("open ticket database: %w", err)
 	}

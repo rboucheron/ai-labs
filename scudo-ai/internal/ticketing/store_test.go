@@ -188,6 +188,16 @@ func TestOpenRequiresInitializedProject(t *testing.T) {
 	}
 }
 
+func TestOpenRequiresDatabaseFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, projectDirName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(root); !errors.Is(err, ErrNotInitialized) {
+		t.Fatalf("Open() error = %v, want ErrNotInitialized", err)
+	}
+}
+
 func TestCRUDNotInitialized(t *testing.T) {
 	var store *Store
 	if _, err := store.Create(Ticket{Title: "x"}); !errors.Is(err, ErrNotInitialized) {
