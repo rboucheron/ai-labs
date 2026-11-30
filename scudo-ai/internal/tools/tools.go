@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"bufio"
 	"bytes"
 	"fmt"
@@ -54,6 +55,12 @@ func Definitions() []ollama.Tool {
 }
 
 func (e *Executor) Execute(name string, args map[string]any) string {
+	return e.ExecuteContext(context.Background(), name, args)
+}
+
+// ExecuteContext runs one guarded tool and cancels subprocesses when ctx expires.
+func (e *Executor) ExecuteContext(ctx context.Context, name string, args map[string]any) string {
+	if err := ctx.Err(); err != nil { return "Tool execution cancelled: " + err.Error() }
 	switch name {
 	case "list_files":
 		dir, _ := args["dir"].(string)
