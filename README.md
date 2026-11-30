@@ -4,4 +4,4 @@ AI-Labs is a personal collection of tools and experiments focused on artificial 
 ## Table of Contents
 
 * [Invoke Tasks (`docs/invok.md`)](docs/invok.md) — Setup and usage for `inv test`, `inv build`, and `inv run`.
-* [qubit-ia (`docs/qubit-ia.md`)](docs/qubit-ia.md) — CLI architecture, configuration, and available commands.
+* [scudo-ai (`docs/scudo-ai.md`)](docs/scudo-ai.md) — CLI architecture, configuration, and available commands.
