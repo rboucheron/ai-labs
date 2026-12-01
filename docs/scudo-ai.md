@@ -19,7 +19,7 @@ ollama serve
 ./scudo-ai models
 ```
 
-scudo-ai displays the curated official Ollama Library catalogue, marks models already installed, downloads your selection with progress feedback, and saves it as the default. Use `./scudo-ai models --list` to print the catalogue without selecting a model. Listing works even when Ollama is offline; installed status is then unavailable.
+scudo-ai displays the curated catalogue and every other model already installed in your Ollama instance. Select a model to download it with a Bubble Tea progress screen and save it as the default. The final entry, **＋ Add a model from URL**, accepts a direct HTTP(S) URL to a downloadable `.gguf` file. scudo-ai checks that the URL is reachable, asks Ollama to import the GGUF through its `/api/create` endpoint, displays the streamed import progress, verifies that Ollama registered the model, and adds it to the installed-model list. Its local name is derived from the GGUF filename (prefixed with `custom-`). Custom models are treated as chat-only until their capabilities are explicitly known. Use `./scudo-ai models --list` to print available models without selecting one. Listing works even when Ollama is offline; installed status is then unavailable.
 
 ### Chat models
 
@@ -119,7 +119,7 @@ The selected default model is stored in `~/.config/scudo-ai/config.json`. The `S
 
 ## Terminal experience
 
-scudo-ai uses a small, dependency-free terminal UI package for its visual identity:
+scudo-ai uses Bubble Tea and Lip Gloss for its terminal UI:
 
 - A compact ASCII wordmark with a cyan / violet accent palette.
 - Colored status messages, model selection, tool activity, and download progress.
