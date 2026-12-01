@@ -77,11 +77,9 @@ func (c *Client) ValidateModelURL(ctx context.Context, rawURL string) (string, e
 	}
 	resp, err := c.httpClient.Do(req)
 	if err == nil {
+		status := resp.StatusCode
 		resp.Body.Close()
-		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-			return customModelName(parsed.Path), nil
-		}
-		if resp.StatusCode != http.StatusMethodNotAllowed && resp.StatusCode != http.StatusNotImplemented {
+		if status == http.StatusNotFound || status == http.StatusGone {
 			return "", fmt.Errorf("model URL returned %s; the file cannot be downloaded", resp.Status)
 		}
 	}
@@ -99,7 +97,10 @@ func (c *Client) ValidateModelURL(ctx context.Context, rawURL string) (string, e
 	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("model URL returned %s; the file cannot be downloaded", resp.Status)
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
+	read, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
+	if err != nil || read == 0 {
+		return "", fmt.Errorf("model URL did not provide a readable file")
+	}
 	return customModelName(parsed.Path), nil
 }
 
