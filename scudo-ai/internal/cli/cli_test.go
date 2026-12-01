@@ -65,6 +65,20 @@ func TestEnsureModelReportsMissingModel(t *testing.T) {
 	}
 }
 
+
+func TestAppendInstalledModelsIncludesUncataloguedModelsWithoutTools(t *testing.T) {
+	entries := appendInstalledModels(nil, []ollama.Model{
+		{Name: "qwen3.5:4b"},
+		{Name: "custom-llama"},
+	})
+	if len(entries) != 1 {
+		t.Fatalf("expected only the uncatalogued model, got %d entries", len(entries))
+	}
+	if entries[0].Name != "custom-llama" || entries[0].SupportsTools {
+		t.Fatalf("unexpected custom model entry: %+v", entries[0])
+	}
+}
+
 func TestIsInstalledAcceptsLatestTag(t *testing.T) {
 	if !isInstalled([]ollama.Model{{Name: "test-model:latest"}}, "test-model") {
 		t.Fatal("isInstalled() did not recognize the implicit latest tag")
