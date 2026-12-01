@@ -65,7 +65,7 @@ func (m selectorModel) Init() tea.Cmd { return nil }
 func (m selectorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		if msg.String() == "ctrl+c" || msg.String() == "esc" || msg.String() == "q" {
+		if msg.String() == "ctrl+c" || msg.String() == "esc" || (msg.String() == "q" && m.cursor != len(m.entries)) {
 			m.cancelled = true
 			return m, tea.Quit
 		}
