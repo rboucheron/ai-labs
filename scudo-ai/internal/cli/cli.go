@@ -36,6 +36,8 @@ func Run(ctx context.Context, args []string) error {
 		return runModels(ctx, args[1:])
 	case "purge":
 		return runPurge(ctx, args[1:])
+	case "max-tokens":
+		return runMaxTokens(ctx, args[1:])
 	case "ticket":
 		return runTicket(ctx, args[1:])
 	case "config":
@@ -55,21 +57,57 @@ func Run(ctx context.Context, args []string) error {
 	}
 }
 
+func runMaxTokens(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("max-tokens", flag.ContinueOnError)
+	setTokens := flags.Int("set-tokens", 0, "Set maximum number of context tokens for Ollama (e.g. 8192, 16384)")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+
+	hasSetFlag := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "set-tokens" {
+			hasSetFlag = true
+		}
+	})
+
+	if hasSetFlag {
+		if err := ollama.SetTokens(*setTokens); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Ollama context limit updated to"), ui.Accent(os.Stdout, fmt.Sprintf("%d tokens", *setTokens)))
+		return nil
+	}
+
+	current, err := ollama.GetMaxTokens(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "%s %s\n", ui.Muted(os.Stdout, "Current Ollama max context:"), ui.Accent(os.Stdout, fmt.Sprintf("%d tokens", current)))
+	return nil
+}
+
 func runModels(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("models", flag.ContinueOnError)
 	listOnly := flags.Bool("list", false, "List available models without selecting one")
-	if err := flags.Parse(args); err != nil { return err }
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
 
 	cfg := config.Load()
 	client := ollama.New(cfg.Host)
 	var installed []ollama.Model
 	if err := client.Available(ctx); err != nil {
-		if !*listOnly { return fmt.Errorf("%w. Start Ollama with 'ollama serve' to select or download a model.", err) }
+		if !*listOnly {
+			return fmt.Errorf("%w. Start Ollama with 'ollama serve' to select or download a model.", err)
+		}
 		fmt.Fprintf(os.Stdout, "%s %v\n\n", ui.Warning(os.Stdout, "Ollama unavailable:"), err)
 	} else {
 		var err error
 		installed, err = client.ListModels(ctx)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 	}
 
 	entries := appendInstalledModels(catalog.ChatModels(), installed)
@@ -80,7 +118,9 @@ func runModels(ctx context.Context, args []string) error {
 	}
 
 	index, customURL, selectedOK, err := modelselector.Select(entries, installed, cfg.Model)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	if !selectedOK {
 		fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Selection cancelled."))
 		return nil
@@ -91,7 +131,9 @@ func runModels(ctx context.Context, args []string) error {
 	if isCustom {
 		customURL = strings.TrimSpace(customURL)
 		modelName, err := client.ValidateModelURL(ctx, customURL)
-		if err != nil { return fmt.Errorf("invalid model URL: %w", err) }
+		if err != nil {
+			return fmt.Errorf("invalid model URL: %w", err)
+		}
 		if isInstalled(installed, modelName) {
 			return fmt.Errorf("model %q is already installed; select it from the model list", modelName)
 		}
@@ -101,9 +143,13 @@ func runModels(ctx context.Context, args []string) error {
 				update(progress.Status, progress.Completed, progress.Total)
 			})
 		})
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		installed, err = client.ListModels(ctx)
-		if err != nil { return fmt.Errorf("model import completed but Ollama model list could not be refreshed: %w", err) }
+		if err != nil {
+			return fmt.Errorf("model import completed but Ollama model list could not be refreshed: %w", err)
+		}
 		if !isInstalled(installed, modelName) {
 			return fmt.Errorf("Ollama reported a completed import but %q is not present in its model list", modelName)
 		}
@@ -117,7 +163,9 @@ func runModels(ctx context.Context, args []string) error {
 		reader := bufio.NewReader(os.Stdin)
 		ui.Prompt(os.Stdout, fmt.Sprintf("%s is not installed. Download it? [Y/n] ›", selected.Name))
 		answer, readErr := reader.ReadString('\n')
-		if readErr != nil && answer == "" { return fmt.Errorf("read download confirmation: %w", readErr) }
+		if readErr != nil && answer == "" {
+			return fmt.Errorf("read download confirmation: %w", readErr)
+		}
 		answer = strings.ToLower(strings.TrimSpace(answer))
 		if answer != "" && answer != "y" && answer != "yes" {
 			fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Download cancelled. Default model unchanged."))
@@ -127,11 +175,15 @@ func runModels(ctx context.Context, args []string) error {
 			return client.PullModel(ctx, selected.Name, func(progress ollama.PullProgress) {
 				update(progress.Status, progress.Completed, progress.Total)
 			})
-		}); err != nil { return err }
+		}); err != nil {
+			return err
+		}
 		fmt.Fprintf(os.Stdout, "\n%s\n", ui.Success(os.Stdout, "Download completed."))
 	}
 
-	if err := config.SaveModel(selected.Name); err != nil { return err }
+	if err := config.SaveModel(selected.Name); err != nil {
+		return err
+	}
 	fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Default model set to"), ui.Accent(os.Stdout, selected.Name))
 	fmt.Fprintf(os.Stdout, "  Run %s to start chatting.\n", ui.Strong(os.Stdout, "scudo-ai chat"))
 	if !selected.SupportsTools {
@@ -166,7 +218,6 @@ func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, curr
 	}
 }
 
-
 func appendInstalledModels(entries []catalog.Model, installed []ollama.Model) []catalog.Model {
 	for _, model := range installed {
 		if _, exists := catalog.Find(model.Name); exists {
@@ -179,9 +230,14 @@ func appendInstalledModels(entries []catalog.Model, installed []ollama.Model) []
 		}
 		name := model.Name
 		for _, entry := range entries {
-			if entry.Name == name { name = ""; break }
+			if entry.Name == name {
+				name = ""
+				break
+			}
 		}
-		if name == "" { continue }
+		if name == "" {
+			continue
+		}
 		entries = append(entries, catalog.Model{
 			Name: name, Publisher: "Local Ollama", Description: "Installed local model.",
 			Capabilities: "Capabilities not declared", ChatCompatible: true, SupportsTools: false,
@@ -305,6 +361,7 @@ func usage() {
 	fmt.Println("  scudo-ai [chat] [--model NAME] [--think] [--workspace PATH] [--skill NAME] [--chat-only]")
 	fmt.Println("  scudo-ai web [--model NAME] [--think] [--workspace PATH] [--addr HOST:PORT] [--web-dir PATH]")
 	fmt.Println("  scudo-ai models [--list]")
+	fmt.Println("  scudo-ai max-tokens [--set-tokens N]")
 	fmt.Println("  scudo-ai purge [--runtime] [--models] [--config] [--cache] [--dry-run]")
 	fmt.Println("  scudo-ai ticket init | create | edit <id> | list | run <id> [--model NAME] [--timeout 30m] | run-all [--priority HIGH] [--limit N] [--dry-run] [--git-branch-per-ticket]")
 	fmt.Println("  scudo-ai config")
