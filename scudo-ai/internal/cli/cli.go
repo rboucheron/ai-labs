@@ -89,6 +89,7 @@ func runModels(ctx context.Context, args []string) error {
 	isCustom := index == len(entries)
 	var selected catalog.Model
 	if isCustom {
+		customURL = strings.TrimSpace(customURL)
 		modelName, err := client.ValidateModelURL(ctx, customURL)
 		if err != nil { return fmt.Errorf("invalid model URL: %w", err) }
 		if isInstalled(installed, modelName) {
