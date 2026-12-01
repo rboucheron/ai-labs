@@ -48,25 +48,6 @@ func Error(w io.Writer, value string) string   { return paint(w, red, value) }
 func Strong(w io.Writer, value string) string  { return paint(w, bold, value) }
 
 func Banner(w io.Writer, version string) {
-	logo := []string{
-		"   ██████╗",
-		"  ██╔═══██╗",
-		"  ██║   ██║",
-		"  ██║▄▄ ██║",
-		"  ╚██████╔╝",
-		"   ╚══▀▀═╝",
-	}
-	for i, line := range logo {
-		if Enabled(w) {
-			color := cyan
-			if i%2 == 1 {
-				color = purple
-			}
-			fmt.Fprintln(w, color+line+reset)
-		} else {
-			fmt.Fprintln(w, line)
-		}
-	}
 	fmt.Fprintf(w, "  %s  %s\n\n", Strong(w, "scudo-ai · local ai toolkit"), Muted(w, "v"+version))
 }
 
