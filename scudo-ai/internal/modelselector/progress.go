@@ -48,10 +48,12 @@ func (m progressModel) Init() tea.Cmd {
 
 func runOperation(operation func(func(string, int64, int64)) error, updates chan<- progressUpdate) tea.Cmd {
 	return func() tea.Msg {
-		err := operation(func(status string, completed, total int64) {
-			updates <- progressUpdate{status: status, completed: completed, total: total}
-		})
-		updates <- progressUpdate{err: err, done: true}
+		go func() {
+			err := operation(func(status string, completed, total int64) {
+				updates <- progressUpdate{status: status, completed: completed, total: total}
+			})
+			updates <- progressUpdate{err: err, done: true}
+		}()
 		return waitForUpdate(updates)()
 	}
 }
