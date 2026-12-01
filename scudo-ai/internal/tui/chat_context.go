@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ollama"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/tools"
 )
 
@@ -14,6 +17,17 @@ const (
 	warnContextRatio    = 0.70
 	critContextRatio    = 0.90
 )
+
+func resolveContextLimit() int {
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	limit, err := ollama.GetMaxTokens(ctx)
+	if err != nil || limit <= 0 {
+		return defaultContextLimit
+	}
+	return limit
+}
 
 func (m chatModel) estimatePayload() (tokens int, chars int) {
 	for _, msg := range m.history {
@@ -41,17 +55,22 @@ func (m chatModel) estimatePayload() (tokens int, chars int) {
 }
 
 func (m chatModel) renderContextIndicator() string {
+	limit := m.maxTokens
+	if limit <= 0 {
+		limit = defaultContextLimit
+	}
+
 	tokens, chars := m.estimatePayload()
-	ratio := float64(tokens) / float64(defaultContextLimit)
+	ratio := float64(tokens) / float64(limit)
 	pct := int(ratio * 100)
 
 	const barWidth = 10
 	filled := min(barWidth, max(0, int(ratio*barWidth)))
 	bar := strings.Repeat("█", filled) + strings.Repeat("░", barWidth-filled)
-	info := fmt.Sprintf("[%s] ~%d/%d tok (%d%% · %d chars)", bar, tokens, defaultContextLimit, pct, chars)
+	info := fmt.Sprintf("[%s] ~%d/%d tok (%d%% · %d chars)", bar, tokens, limit, pct, chars)
 
 	switch {
-	case tokens >= defaultContextLimit:
+	case tokens >= limit:
 		return errorStyle.Render(info + " · SATURATED (/clear)")
 	case ratio >= critContextRatio:
 		return errorStyle.Render(info + " · CRITIQUE (/clear)")

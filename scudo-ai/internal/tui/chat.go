@@ -54,6 +54,7 @@ type chatModel struct {
 	mentionMatches   []mentionMatch
 	mentionIdx       int
 	mentionDismissed bool
+	maxTokens        int
 }
 
 func Run(ctx context.Context, client *ollama.Client, model string, think bool, systemPrompt, workspace string, supportsTools, chatOnly bool) error {
