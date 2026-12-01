@@ -74,6 +74,11 @@ def run(c, args=""):
     with c.cd(str(PROJECT_ROOT)):
         c.run(cmd, pty=True)
 
+@task
+def run_web_server(c):
+    """Run the web server."""
+    import subprocess
+    subprocess.run(['npm', 'run', 'dev'], cwd='web')
 
 @task(
     help={
