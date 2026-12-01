@@ -57,7 +57,7 @@ func Run(ctx context.Context, args []string) error {
 
 func runModels(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("models", flag.ContinueOnError)
-	listOnly := flags.Bool("list", false, "List available 4B models without selecting one")
+	listOnly := flags.Bool("list", false, "List available models without selecting one")
 	if err := flags.Parse(args); err != nil { return err }
 
 	cfg := config.Load()
@@ -143,7 +143,7 @@ func runModels(ctx context.Context, args []string) error {
 }
 
 func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, current string) {
-	ui.Section(os.Stdout, "Ollama model library · 4B chat models")
+	ui.Section(os.Stdout, "Ollama model library · chat models")
 	fmt.Fprintf(os.Stdout, "  %s\n\n", ui.Muted(os.Stdout, "Choose a model to make it your local default."))
 	for index, model := range entries {
 		status := ui.Warning(os.Stdout, "not installed")
