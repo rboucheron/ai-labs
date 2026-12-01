@@ -98,3 +98,15 @@ func captureStdout(t *testing.T, run func()) string {
 	}
 	return output.String()
 }
+
+func TestAppendEndpointModelsIncludesUncataloguedModelsWithoutTools(t *testing.T) {
+	entries := appendEndpointModels(nil, []ollama.Model{
+		{Name: "community-model:latest"},
+		{Name: "qwen3.5:4b"},
+		{Name: "community-model:latest"},
+	})
+	if len(entries) != 2 { t.Fatalf("got %d entries, want 2", len(entries)) }
+	if entries[0].Name != "community-model:latest" { t.Fatalf("unexpected custom model: %+v", entries[0]) }
+	if entries[0].SupportsTools { t.Fatal("unknown endpoint model must not be granted tool access by default") }
+	if !entries[0].ChatCompatible { t.Fatal("custom endpoint model should be selectable for chat") }
+}
