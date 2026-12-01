@@ -78,14 +78,14 @@ func runModels(ctx context.Context, args []string) error {
 		}
 	}
 
-	entries := catalog.ChatModels()
+	entries := appendInstalledModels(catalog.ChatModels(), installed)
 	if *listOnly {
 		ui.Banner(os.Stdout, version)
 		printModelCatalogue(entries, installed, cfg.Model)
 		return nil
 	}
 
-	index, selectedOK, err := modelselector.Select(entries, installed, cfg.Model)
+	index, customURL, selectedOK, err := modelselector.Select(entries, installed, cfg.Model)
 	if err != nil {
 		return err
 	}
@@ -93,10 +93,41 @@ func runModels(ctx context.Context, args []string) error {
 		fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Selection cancelled."))
 		return nil
 	}
-	selected := entries[index]
+	var selected catalog.Model
+	if index == len(entries) {
+		modelName, err := client.ValidateModelURL(ctx, customURL)
+		if err != nil {
+			return fmt.Errorf("invalid model URL: %w", err)
+		}
+		if isInstalled(installed, modelName) {
+			return fmt.Errorf("model %q is already installed; select it from the model list", modelName)
+		}
+		fmt.Fprintf(os.Stdout, "%s\\n", ui.Accent(os.Stdout, "Importing "+modelName))
+		err = modelselector.ShowProgress("Import model from URL", func(update func(string, int64, int64)) error {
+			return client.CreateModelFromURL(ctx, modelName, customURL, func(progress ollama.PullProgress) {
+				update(progress.Status, progress.Completed, progress.Total)
+			})
+		})
+		if err != nil {
+			return err
+		}
+		installed, err = client.ListModels(ctx)
+		if err != nil {
+			return fmt.Errorf("model import completed but Ollama model list could not be refreshed: %w", err)
+		}
+		if !isInstalled(installed, modelName) {
+			return fmt.Errorf("Ollama reported a completed import but %q is not present in its model list", modelName)
+		}
+		selected = catalog.Model{Name: modelName, Publisher: "Custom URL", Description: "Imported from a remote GGUF file.", Capabilities: "Text · GGUF", ChatCompatible: true, SupportsTools: false}
+		entries = append(entries, selected)
+		fmt.Fprintf(os.Stdout, "\\n%s\\n", ui.Success(os.Stdout, "Model imported and added to the selection list."))
+	} else {
+		selected = entries[index]
+	}
 	reader := bufio.NewReader(os.Stdin)
 
-	if !isInstalled(installed, selected.Name) {
+	if index != len(entries)-1 || selected.Publisher != "Custom URL" {
+		if !isInstalled(installed, selected.Name) {
 		ui.Prompt(os.Stdout, fmt.Sprintf("%s is not installed. Download it? [Y/n] ›", selected.Name))
 		answer, readErr := reader.ReadString('\n')
 		if readErr != nil && answer == "" {
@@ -157,6 +188,30 @@ func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, curr
 	for _, model := range catalog.SpecializedModels() {
 		fmt.Fprintf(os.Stdout, "  %s %-26s %s\n", ui.Muted(os.Stdout, "–"), model.Name, ui.Muted(os.Stdout, model.Description))
 	}
+}
+
+
+func appendInstalledModels(entries []catalog.Model, installed []ollama.Model) []catalog.Model {
+	for _, model := range installed {
+		if _, exists := catalog.Find(model.Name); exists {
+			continue
+		}
+		if strings.HasSuffix(model.Name, ":latest") {
+			if _, exists := catalog.Find(strings.TrimSuffix(model.Name, ":latest")); exists {
+				continue
+			}
+		}
+		name := model.Name
+		for _, entry := range entries {
+			if entry.Name == name { name = ""; break }
+		}
+		if name == "" { continue }
+		entries = append(entries, catalog.Model{
+			Name: name, Publisher: "Local Ollama", Description: "Installed local model.",
+			Capabilities: "Capabilities not declared", ChatCompatible: true, SupportsTools: false,
+		})
+	}
+	return entries
 }
 
 func isInstalled(installed []ollama.Model, name string) bool {
