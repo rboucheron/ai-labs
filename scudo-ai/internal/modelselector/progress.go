@@ -46,7 +46,7 @@ func (m progressModel) Init() tea.Cmd {
 	return tea.Batch(spinner.Tick, runOperation(m.operation, m.updates))
 }
 
-func runOperation(operation func(func(string, int64, int64)) error, updates chan<- progressUpdate) tea.Cmd {
+func runOperation(operation func(func(string, int64, int64)) error, updates chan progressUpdate) tea.Cmd {
 	return func() tea.Msg {
 		go func() {
 			err := operation(func(status string, completed, total int64) {
