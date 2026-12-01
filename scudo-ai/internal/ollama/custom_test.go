@@ -2,8 +2,11 @@ package ollama
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -43,27 +46,51 @@ func TestValidateModelURLFallsBackToRangeRequest(t *testing.T) {
 }
 
 func TestCreateModelFromURLStreamsProgress(t *testing.T) {
+	modelBytes := []byte("GGUF model payload")
+	digest := sha256.Sum256(modelBytes)
+	expectedDigest := "sha256:" + hex.EncodeToString(digest[:])
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/create" { http.Error(w, "unexpected path", http.StatusNotFound); return }
-		if r.Method != http.MethodPost { http.Error(w, "unexpected method", http.StatusMethodNotAllowed); return }
-		var request createRequest
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil { http.Error(w, "invalid body", http.StatusBadRequest); return }
-		if request.Name != "custom-model" || request.Modelfile != "FROM https://example.com/model.gguf" || !request.Stream {
-			http.Error(w, "unexpected create request", http.StatusBadRequest)
-			return
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/model.gguf":
+			w.Header().Set("Content-Length", fmt.Sprint(len(modelBytes)))
+			_, _ = w.Write(modelBytes)
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/blobs/"):
+			if strings.TrimPrefix(r.URL.Path, "/api/blobs/") != expectedDigest {
+				http.Error(w, "unexpected blob digest", http.StatusBadRequest)
+				return
+			}
+			body, err := io.ReadAll(r.Body)
+			if err != nil || string(body) != string(modelBytes) {
+				http.Error(w, "unexpected blob body", http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/create":
+			var request createRequest
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				http.Error(w, "invalid body", http.StatusBadRequest)
+				return
+			}
+			if request.Model != "custom-model" || request.Files["model.gguf"] != expectedDigest || !request.Stream {
+				http.Error(w, "unexpected create request", http.StatusBadRequest)
+				return
+			}
+			fmt.Fprintln(w, `{"status":"reading model metadata"}`)
+			fmt.Fprintln(w, `{"status":"success"}`)
+		default:
+			http.Error(w, "unexpected request", http.StatusNotFound)
 		}
-		fmt.Fprintln(w, `{"status":"pulling model manifest"}`)
-		fmt.Fprintln(w, `{"status":"downloading","completed":50,"total":100}`)
-		fmt.Fprintln(w, `{"status":"success"}`)
 	}))
 	defer server.Close()
 
 	var updates []PullProgress
-	err := New(server.URL).CreateModelFromURL(context.Background(), "custom-model", "https://example.com/model.gguf", func(update PullProgress) {
+	err := New(server.URL).CreateModelFromURL(context.Background(), "custom-model", server.URL+"/model.gguf", func(update PullProgress) {
 		updates = append(updates, update)
 	})
-	if err != nil { t.Fatalf("CreateModelFromURL() error = %v", err) }
-	if len(updates) != 3 || updates[1].Completed != 50 || updates[1].Total != 100 {
-		t.Fatalf("unexpected progress updates: %+v", updates)
+	if err != nil {
+		t.Fatalf("CreateModelFromURL() error = %v", err)
+	}
+	if len(updates) < 3 {
+		t.Fatalf("expected download, upload and create progress updates, got %+v", updates)
 	}
 }
