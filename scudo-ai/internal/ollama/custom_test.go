@@ -15,8 +15,15 @@ import (
 
 func TestValidateModelURLAcceptsDownloadableGGUF(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodHead { t.Errorf("method = %s, want HEAD", r.Method) }
-		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if r.Method != http.MethodGet || r.Header.Get("Range") != "bytes=0-0" {
+			t.Errorf("unexpected validation request: %s %s", r.Method, r.Header.Get("Range"))
+		}
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("x"))
 	}))
 	defer server.Close()
 
