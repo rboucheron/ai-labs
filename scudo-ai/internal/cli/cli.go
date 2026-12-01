@@ -219,7 +219,7 @@ func runChat(ctx context.Context, args []string) error {
 		systemPrompt += "\n\n" + prompt
 	}
 
-	supportsTools := true
+	supportsTools := false
 	if entry, ok := catalog.Find(*model); ok {
 		supportsTools = entry.SupportsTools
 	}
