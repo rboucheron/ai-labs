@@ -67,3 +67,27 @@ func TestLoadReadsLegacyConfigAndEnvironment(t *testing.T) {
 		t.Fatalf("expected new environment variable to take precedence, got %q", got)
 	}
 }
+
+func TestSaveHostPersistsWithoutOverwritingModel(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv(ModelEnv, "")
+	t.Setenv(legacyModelEnv, "")
+	t.Setenv("OLLAMA_HOST", "")
+	if err := SaveModel("custom-model"); err != nil { t.Fatal(err) }
+	if err := SaveHost("https://ollama.example.com"); err != nil { t.Fatal(err) }
+	cfg := Load()
+	if cfg.Model != "custom-model" { t.Fatalf("model was overwritten: %q", cfg.Model) }
+	if cfg.Host != "https://ollama.example.com" { t.Fatalf("host = %q", cfg.Host) }
+}
+
+func TestSaveModelPreservesConfiguredHost(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv(ModelEnv, "")
+	t.Setenv(legacyModelEnv, "")
+	t.Setenv("OLLAMA_HOST", "")
+	if err := SaveHost("http://localhost:11435"); err != nil { t.Fatal(err) }
+	if err := SaveModel("custom-model"); err != nil { t.Fatal(err) }
+	if got := Load().Host; got != "http://localhost:11435" { t.Fatalf("host was overwritten: %q", got) }
+}
