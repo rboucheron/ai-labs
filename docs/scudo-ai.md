@@ -19,7 +19,7 @@ ollama serve
 ./scudo-ai models
 ```
 
-scudo-ai first asks for an Ollama-compatible API base URL (press Enter to keep the saved URL). It then displays the curated catalogue plus every model currently exposed by that endpoint, including custom models not present in the catalogue. Select a model to download it from that endpoint when needed and save it as the default. Use `./scudo-ai models --list` to print the catalogue and endpoint models without selecting one. The URL and model are saved in `~/.config/scudo-ai/config.json`; `OLLAMA_HOST` overrides the saved URL.
+scudo-ai displays the curated official Ollama Library catalogue, marks models already installed, downloads your selection with progress feedback, and saves it as the default. Use `./scudo-ai models --list` to print the catalogue without selecting a model. Listing works even when Ollama is offline; installed status is then unavailable.
 
 ### Chat models
 
@@ -112,7 +112,7 @@ The browser interface is local-only. It does not expose a public endpoint and do
 | Variable | Description | Default |
 | --- | --- | --- |
 | `SCUDO_AI_MODEL` | Default model override | Saved model or `qwen3.5:4b` |
-| `OLLAMA_HOST` | Ollama-compatible API base URL (overrides the saved URL) | `http://127.0.0.1:11434` |
+| `OLLAMA_HOST` | Ollama API base URL | `http://127.0.0.1:11434` |
 | `SCUDO_AI_WEB_DIR` | Optional path to built web assets | `web/dist` |
 
 The selected default model is stored in `~/.config/scudo-ai/config.json`. The `SCUDO_AI_MODEL` environment variable takes precedence over the saved value. Existing `~/.config/qcode` settings and `QCODE_MODEL`/`QCODE_WEB_DIR` variables remain supported for compatibility.
@@ -177,7 +177,7 @@ Conversation history is not persisted to disk by scudo-ai.
 
 ## Safety and resource behavior
 
-- scudo-ai connects only to the configured Ollama-compatible HTTP endpoint. Custom endpoints must implement the Ollama API used by scudo-ai (model tags, chat, and pull); arbitrary OpenAI-compatible APIs are not supported by this setting.
+- scudo-ai connects only to the configured Ollama HTTP endpoint.
 - Models are downloaded only after the user selects one and confirms the download.
 - It does not start or stop the Ollama daemon.
 - The scudo-ai CLI does not automatically delete models or user data. The explicit `scudo-ai purge` command can remove Ollama models and scudo-ai-specific configuration/cache directories after confirmation.
