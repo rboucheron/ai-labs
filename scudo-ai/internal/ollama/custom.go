@@ -152,6 +152,13 @@ func (c *Client) CreateModelFromURL(ctx context.Context, name, modelURL string, 
 	if _, err := tempFile.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("rewind downloaded GGUF: %w", err)
 	}
+	magic := make([]byte, 4)
+	if _, err := io.ReadFull(tempFile, magic); err != nil || !bytes.Equal(magic, []byte("GGUF")) {
+		return fmt.Errorf("downloaded file is not a valid GGUF model")
+	}
+	if _, err := tempFile.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("rewind GGUF before upload: %w", err)
+	}
 
 	digest := "sha256:" + hex.EncodeToString(hasher.Sum(nil))
 	fileInfo, err := tempFile.Stat()
@@ -165,6 +172,7 @@ func (c *Client) CreateModelFromURL(ctx context.Context, name, modelURL string, 
 		return fmt.Errorf("prepare Ollama blob upload: %w", err)
 	}
 	blobRequest.ContentLength = fileInfo.Size()
+	blobRequest.Header.Set("Content-Type", "application/octet-stream")
 	blobResponse, err := c.pullClient.Do(blobRequest)
 	if err != nil {
 		return fmt.Errorf("upload GGUF to Ollama: %w", err)
