@@ -15,7 +15,7 @@ import (
 
 func TestValidateModelURLAcceptsDownloadableGGUF(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodHead { t.Fatalf("method = %s, want HEAD", r.Method) }
+		if r.Method != http.MethodHead { t.Errorf("method = %s, want HEAD", r.Method) }
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
