@@ -266,7 +266,7 @@ func runWeb(ctx context.Context, args []string) error {
 		return fmt.Errorf("model launch blocked: macOS reports only %d%% free memory; %s requires at least %d%%. Close memory-intensive apps or unload other models with 'scudo-ai purge --runtime'",
 			memory.FreePercent, modelInfo.Name, memory.RequiredPercent)
 	}
-	supportsTools := true
+	supportsTools := false
 	if entry, ok := catalog.Find(*model); ok {
 		supportsTools = entry.SupportsTools
 	}
