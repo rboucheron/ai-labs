@@ -36,6 +36,8 @@ func Run(ctx context.Context, args []string) error {
 		return runModels(ctx, args[1:])
 	case "purge":
 		return runPurge(ctx, args[1:])
+	case "ticket":
+		return runTicket(ctx, args[1:])
 	case "config":
 		cfg := config.Load()
 		ui.Section(os.Stdout, "Configuration")
@@ -55,74 +57,81 @@ func Run(ctx context.Context, args []string) error {
 
 func runModels(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("models", flag.ContinueOnError)
-	listOnly := flags.Bool("list", false, "List available 4B models without selecting one")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
+	listOnly := flags.Bool("list", false, "List available models without selecting one")
+	if err := flags.Parse(args); err != nil { return err }
 
 	cfg := config.Load()
 	client := ollama.New(cfg.Host)
 	var installed []ollama.Model
 	if err := client.Available(ctx); err != nil {
-		if !*listOnly {
-			return fmt.Errorf("%w. Start Ollama with 'ollama serve' to select or download a model.", err)
-		}
+		if !*listOnly { return fmt.Errorf("%w. Start Ollama with 'ollama serve' to select or download a model.", err) }
 		fmt.Fprintf(os.Stdout, "%s %v\n\n", ui.Warning(os.Stdout, "Ollama unavailable:"), err)
 	} else {
 		var err error
 		installed, err = client.ListModels(ctx)
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 	}
 
-	entries := catalog.ChatModels()
+	entries := appendInstalledModels(catalog.ChatModels(), installed)
 	if *listOnly {
 		ui.Banner(os.Stdout, version)
 		printModelCatalogue(entries, installed, cfg.Model)
 		return nil
 	}
 
-	index, selectedOK, err := modelselector.Select(entries, installed, cfg.Model)
-	if err != nil {
-		return err
-	}
+	index, customURL, selectedOK, err := modelselector.Select(entries, installed, cfg.Model)
+	if err != nil { return err }
 	if !selectedOK {
 		fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Selection cancelled."))
 		return nil
 	}
-	selected := entries[index]
-	reader := bufio.NewReader(os.Stdin)
 
-	if !isInstalled(installed, selected.Name) {
+	isCustom := index == len(entries)
+	var selected catalog.Model
+	if isCustom {
+		customURL = strings.TrimSpace(customURL)
+		modelName, err := client.ValidateModelURL(ctx, customURL)
+		if err != nil { return fmt.Errorf("invalid model URL: %w", err) }
+		if isInstalled(installed, modelName) {
+			return fmt.Errorf("model %q is already installed; select it from the model list", modelName)
+		}
+		fmt.Fprintf(os.Stdout, "%s\n", ui.Accent(os.Stdout, "Importing "+modelName))
+		err = modelselector.ShowProgress("Import model from URL", func(update func(string, int64, int64)) error {
+			return client.CreateModelFromURL(ctx, modelName, customURL, func(progress ollama.PullProgress) {
+				update(progress.Status, progress.Completed, progress.Total)
+			})
+		})
+		if err != nil { return err }
+		installed, err = client.ListModels(ctx)
+		if err != nil { return fmt.Errorf("model import completed but Ollama model list could not be refreshed: %w", err) }
+		if !isInstalled(installed, modelName) {
+			return fmt.Errorf("Ollama reported a completed import but %q is not present in its model list", modelName)
+		}
+		selected = catalog.Model{Name: modelName, Publisher: "Custom URL", Description: "Imported from a remote GGUF file.", Capabilities: "Text · GGUF", ChatCompatible: true, SupportsTools: false}
+		fmt.Fprintf(os.Stdout, "\n%s\n", ui.Success(os.Stdout, "Model imported and added to the selection list."))
+	} else {
+		selected = entries[index]
+	}
+
+	if !isCustom && !isInstalled(installed, selected.Name) {
+		reader := bufio.NewReader(os.Stdin)
 		ui.Prompt(os.Stdout, fmt.Sprintf("%s is not installed. Download it? [Y/n] ›", selected.Name))
 		answer, readErr := reader.ReadString('\n')
-		if readErr != nil && answer == "" {
-			return fmt.Errorf("read download confirmation: %w", readErr)
-		}
+		if readErr != nil && answer == "" { return fmt.Errorf("read download confirmation: %w", readErr) }
 		answer = strings.ToLower(strings.TrimSpace(answer))
 		if answer != "" && answer != "y" && answer != "yes" {
 			fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Download cancelled. Default model unchanged."))
 			return nil
 		}
-		fmt.Fprintf(os.Stdout, "\n%s\n", ui.Accent(os.Stdout, "Downloading "+selected.Name))
-		if err := client.PullModel(ctx, selected.Name, func(progress ollama.PullProgress) {
-			if progress.Total > 0 {
-				percent := float64(progress.Completed) / float64(progress.Total) * 100
-				ui.Progress(os.Stdout, progress.Status, percent)
-			} else {
-				fmt.Fprintf(os.Stdout, "\r%s", ui.Muted(os.Stdout, progress.Status))
-			}
-		}); err != nil {
-			fmt.Fprintln(os.Stdout)
-			return err
-		}
+		if err := modelselector.ShowProgress("Download "+selected.Name, func(update func(string, int64, int64)) error {
+			return client.PullModel(ctx, selected.Name, func(progress ollama.PullProgress) {
+				update(progress.Status, progress.Completed, progress.Total)
+			})
+		}); err != nil { return err }
 		fmt.Fprintf(os.Stdout, "\n%s\n", ui.Success(os.Stdout, "Download completed."))
 	}
 
-	if err := config.SaveModel(selected.Name); err != nil {
-		return err
-	}
+	if err := config.SaveModel(selected.Name); err != nil { return err }
 	fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Default model set to"), ui.Accent(os.Stdout, selected.Name))
 	fmt.Fprintf(os.Stdout, "  Run %s to start chatting.\n", ui.Strong(os.Stdout, "scudo-ai chat"))
 	if !selected.SupportsTools {
@@ -135,7 +144,7 @@ func runModels(ctx context.Context, args []string) error {
 }
 
 func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, current string) {
-	ui.Section(os.Stdout, "Ollama model library · 4B chat models")
+	ui.Section(os.Stdout, "Ollama model library · chat models")
 	fmt.Fprintf(os.Stdout, "  %s\n\n", ui.Muted(os.Stdout, "Choose a model to make it your local default."))
 	for index, model := range entries {
 		status := ui.Warning(os.Stdout, "not installed")
@@ -155,6 +164,30 @@ func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, curr
 	for _, model := range catalog.SpecializedModels() {
 		fmt.Fprintf(os.Stdout, "  %s %-26s %s\n", ui.Muted(os.Stdout, "–"), model.Name, ui.Muted(os.Stdout, model.Description))
 	}
+}
+
+
+func appendInstalledModels(entries []catalog.Model, installed []ollama.Model) []catalog.Model {
+	for _, model := range installed {
+		if _, exists := catalog.Find(model.Name); exists {
+			continue
+		}
+		if strings.HasSuffix(model.Name, ":latest") {
+			if _, exists := catalog.Find(strings.TrimSuffix(model.Name, ":latest")); exists {
+				continue
+			}
+		}
+		name := model.Name
+		for _, entry := range entries {
+			if entry.Name == name { name = ""; break }
+		}
+		if name == "" { continue }
+		entries = append(entries, catalog.Model{
+			Name: name, Publisher: "Local Ollama", Description: "Installed local model.",
+			Capabilities: "Capabilities not declared", ChatCompatible: true, SupportsTools: false,
+		})
+	}
+	return entries
 }
 
 func isInstalled(installed []ollama.Model, name string) bool {
@@ -187,7 +220,7 @@ func runChat(ctx context.Context, args []string) error {
 		systemPrompt += "\n\n" + prompt
 	}
 
-	supportsTools := true
+	supportsTools := false
 	if entry, ok := catalog.Find(*model); ok {
 		supportsTools = entry.SupportsTools
 	}
@@ -234,7 +267,7 @@ func runWeb(ctx context.Context, args []string) error {
 		return fmt.Errorf("model launch blocked: macOS reports only %d%% free memory; %s requires at least %d%%. Close memory-intensive apps or unload other models with 'scudo-ai purge --runtime'",
 			memory.FreePercent, modelInfo.Name, memory.RequiredPercent)
 	}
-	supportsTools := true
+	supportsTools := false
 	if entry, ok := catalog.Find(*model); ok {
 		supportsTools = entry.SupportsTools
 	}
@@ -273,12 +306,13 @@ func usage() {
 	fmt.Println("  scudo-ai web [--model NAME] [--think] [--workspace PATH] [--addr HOST:PORT] [--web-dir PATH]")
 	fmt.Println("  scudo-ai models [--list]")
 	fmt.Println("  scudo-ai purge [--runtime] [--models] [--config] [--cache] [--dry-run]")
+	fmt.Println("  scudo-ai ticket init | create | edit <id> | list | run <id> [--model NAME] [--timeout 30m] | run-all [--priority HIGH] [--limit N] [--dry-run] [--git-branch-per-ticket]")
 	fmt.Println("  scudo-ai config")
 	fmt.Println("  scudo-ai version")
 	fmt.Println("  scudo-ai help")
 	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Model management"))
-	fmt.Println("  scudo-ai models         Interactively choose and optionally download a 4B model")
-	fmt.Println("  scudo-ai models --list  List the curated Ollama 4B catalogue")
+	fmt.Println("  scudo-ai models         Interactively choose, download, or import a model from a GGUF URL")
+	fmt.Println("  scudo-ai models --list  List curated and locally installed chat models")
 	fmt.Println("  scudo-ai purge          Unload model memory and optionally remove models/scudo-ai data (requires PURGE confirmation)")
 	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Skills:")+" playwright, maestro, triage")
 	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Environment"))

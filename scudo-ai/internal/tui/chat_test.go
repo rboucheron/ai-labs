@@ -42,7 +42,7 @@ func TestChatModelClearResetsConversationAndView(t *testing.T) {
 
 func TestContextIndicatorWarnsNearCapacity(t *testing.T) {
 	model := chatModel{history: []ollama.Message{{Role: "user", Content: strings.Repeat("x", 12000)}}}
-	if indicator := model.renderContextIndicator(); !strings.Contains(indicator, "ÉLEVÉ") {
+	if indicator := model.renderContextIndicator(); !strings.Contains(indicator, "HIGH") {
 		t.Fatalf("context indicator = %q, want elevated warning", indicator)
 	}
 }
