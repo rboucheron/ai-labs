@@ -95,7 +95,7 @@ func (m selectorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor > 0 { m.cursor-- }
 		case "down", "j":
 			if m.cursor < len(m.entries) { m.cursor++ }
-			if m.cursor == len(m.entries) { m.input.Focus() }
+			if m.cursor == len(m.entries) { return m, m.input.Focus() }
 		case "enter":
 			m.selected = m.cursor
 			m.done = true
