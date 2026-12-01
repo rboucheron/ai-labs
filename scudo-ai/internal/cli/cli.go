@@ -52,7 +52,7 @@ func runModels(ctx context.Context, args []string) error {
 
 	cfg := config.Load()
 	reader := bufio.NewReader(os.Stdin)
-	fmt.Fprintf(os.Stdout, "\n%s\n", ui.SectionText("Ollama-compatible endpoint"))
+	ui.Section(os.Stdout, "Ollama-compatible endpoint")
 	fmt.Fprintf(os.Stdout, "  API URL [%s]: ", cfg.Host)
 	hostInput, err := reader.ReadString('\n')
 	if err != nil && strings.TrimSpace(hostInput) == "" { return fmt.Errorf("read endpoint URL: %w", err) }
@@ -181,7 +181,7 @@ func runChat(ctx context.Context, args []string) error {
 		if err != nil { return err }
 		systemPrompt += "\n\n" + prompt
 	}
-	supportsTools := true
+	supportsTools := false
 	if entry, ok := catalog.Find(*model); ok { supportsTools = entry.SupportsTools }
 	if *chatOnly {
 		supportsTools = false
