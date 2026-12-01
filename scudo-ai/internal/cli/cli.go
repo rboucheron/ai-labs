@@ -52,18 +52,20 @@ func runModels(ctx context.Context, args []string) error {
 
 	cfg := config.Load()
 	reader := bufio.NewReader(os.Stdin)
-	ui.Section(os.Stdout, "Ollama-compatible endpoint")
-	fmt.Fprintf(os.Stdout, "  API URL [%s]: ", cfg.Host)
-	hostInput, err := reader.ReadString('\n')
-	if err != nil && strings.TrimSpace(hostInput) == "" { return fmt.Errorf("read endpoint URL: %w", err) }
-	hostInput = strings.TrimSpace(hostInput)
-	if hostInput != "" {
-		host, parseErr := url.ParseRequestURI(hostInput)
-		if parseErr != nil || host.Host == "" || (host.Scheme != "http" && host.Scheme != "https") {
-			return fmt.Errorf("invalid endpoint URL %q: expected an http:// or https:// base URL", hostInput)
+	if !*listOnly {
+		ui.Section(os.Stdout, "Ollama-compatible endpoint")
+		fmt.Fprintf(os.Stdout, "  API URL [%s]: ", cfg.Host)
+		hostInput, readErr := reader.ReadString('\n')
+		if readErr != nil && strings.TrimSpace(hostInput) == "" { return fmt.Errorf("read endpoint URL: %w", readErr) }
+		hostInput = strings.TrimSpace(hostInput)
+		if hostInput != "" {
+			host, parseErr := url.ParseRequestURI(hostInput)
+			if parseErr != nil || host.Host == "" || (host.Scheme != "http" && host.Scheme != "https") {
+				return fmt.Errorf("invalid endpoint URL %q: expected an http:// or https:// base URL", hostInput)
+			}
+			cfg.Host = strings.TrimRight(hostInput, "/")
+			if err := config.SaveHost(cfg.Host); err != nil { return err }
 		}
-		cfg.Host = strings.TrimRight(hostInput, "/")
-		if err := config.SaveHost(cfg.Host); err != nil { return err }
 	}
 	client := ollama.New(cfg.Host)
 	var installed []ollama.Model
