@@ -35,6 +35,8 @@ func (PromptBuilder) Build(ticket ticketing.Ticket) Prompt {
 }
 
 func emptyAsNone(value string) string {
-	if strings.TrimSpace(value) == "" { return "(No additional details provided.)" }
+	if strings.TrimSpace(value) == "" {
+		return "(No additional details provided.)"
+	}
 	return value
 }
