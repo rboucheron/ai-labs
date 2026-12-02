@@ -1,6 +1,7 @@
 package ticketing
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -116,17 +117,20 @@ func TestCRUDLifecycle(t *testing.T) {
 	defer store.Close()
 
 	created, err := store.Create(Ticket{
-		Title: "  Add local backlog  ",
-		Description: "Persist an agent prompt",
+		Title:              "  Add local backlog  ",
+		Description:        "Persist an agent prompt",
 		AcceptanceCriteria: "The ticket can be retrieved",
-		Priority: PriorityHigh,
-		AssignedModel: "qwen2.5-coder:7b",
+		Priority:           PriorityHigh,
+		AssignedModel:      "qwen2.5-coder:7b",
 	})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	if created.ID == "" || created.Status != StatusTodo || created.Priority != PriorityHigh {
 		t.Fatalf("unexpected created ticket: %+v", created)
+	}
+	if created.VerifyCmd != "" {
+		t.Fatalf("new ticket verify command = %q, want empty default", created.VerifyCmd)
 	}
 	if created.Title != "Add local backlog" || created.CreatedAt.IsZero() || !created.CreatedAt.Equal(created.UpdatedAt) {
 		t.Fatalf("ticket fields were not normalized: %+v", created)
@@ -158,12 +162,14 @@ func TestCRUDLifecycle(t *testing.T) {
 		ID: created.ID, Title: "Backlog persistence", Description: "Updated prompt",
 		AcceptanceCriteria: "Updated criteria", Status: StatusInProgress,
 		Priority: PriorityCritical, AssignedModel: "qwen-local", ExecutionLog: "Started",
+		VerifyCmd: "go vet ./...",
 	})
 	if err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
 	if updated.Title != "Backlog persistence" || updated.Status != StatusInProgress ||
-		updated.Priority != PriorityCritical || updated.ExecutionLog != "Started" {
+		updated.Priority != PriorityCritical || updated.ExecutionLog != "Started" ||
+		updated.VerifyCmd != "go vet ./..." {
 		t.Fatalf("Update() did not persist fields: %+v", updated)
 	}
 	if !updated.UpdatedAt.After(created.UpdatedAt) || !updated.CreatedAt.Equal(created.CreatedAt) {
@@ -178,6 +184,161 @@ func TestCRUDLifecycle(t *testing.T) {
 	}
 	if err := store.Delete(created.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second Delete() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestOpenMigratesLegacyDatabaseIdempotently(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, projectDirName)
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dataDir, databaseName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE tickets (
+			id TEXT PRIMARY KEY NOT NULL,
+			title TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			acceptance_criteria TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL,
+			priority TEXT NOT NULL,
+			assigned_model TEXT NOT NULL DEFAULT '',
+			execution_log TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO tickets
+			(id, title, description, acceptance_criteria, status, priority, created_at, updated_at)
+			VALUES ('legacy-ticket', 'Existing ticket', 'kept', '', 'TODO', 'MEDIUM', ?, ?)`,
+		time.Now().UTC().Format(time.RFC3339Nano), time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(root)
+	if err != nil {
+		t.Fatalf("Open() legacy database: %v", err)
+	}
+	legacy, err := store.GetByID("legacy-ticket")
+	if err != nil || legacy.Title != "Existing ticket" || legacy.Description != "kept" || legacy.VerifyCmd != "" {
+		t.Fatalf("legacy ticket was not preserved: %+v, %v", legacy, err)
+	}
+	ticket, err := store.Create(Ticket{Title: "Migrated ticket", VerifyCmd: "go test ./..."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err = Open(root)
+	if err != nil {
+		t.Fatalf("second Open() after migration: %v", err)
+	}
+	defer store.Close()
+	got, err := store.GetByID(ticket.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.VerifyCmd != "go test ./..." {
+		t.Fatalf("VerifyCmd after reopen = %q", got.VerifyCmd)
+	}
+}
+
+func TestMicroTaskCRUDOrderingAndCascade(t *testing.T) {
+	store := newTestStore(t)
+	parent, err := store.Create(Ticket{Title: "Parent feature"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := store.CreateMicroTasksBatch(parent.ID, []MicroTask{
+		{SequenceOrder: 2, Title: "Second", TargetFile: "second.go", DependencyContracts: []string{"type First struct{}"}, Skills: []string{"go"}},
+		{SequenceOrder: 1, Title: "First", Status: StatusInProgress},
+	})
+	if err != nil {
+		t.Fatalf("CreateMicroTasksBatch() error = %v", err)
+	}
+	if len(tasks) != 2 || tasks[0].ID == "" || tasks[0].TicketID != parent.ID {
+		t.Fatalf("unexpected persisted micro-tasks: %+v", tasks)
+	}
+
+	loaded, err := store.GetMicroTasksByTicketID(parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded) != 2 || loaded[0].Title != "First" || loaded[1].Title != "Second" ||
+		loaded[1].DependencyContracts[0] != "type First struct{}" || loaded[1].Skills[0] != "go" {
+		t.Fatalf("micro-tasks were not loaded in order: %+v", loaded)
+	}
+	parent, err = store.GetByID(parent.ID)
+	if err != nil || len(parent.MicroTasks) != 2 || parent.MicroTasks[0].SequenceOrder != 1 {
+		t.Fatalf("GetByID() micro-tasks = %+v, %v", parent.MicroTasks, err)
+	}
+
+	if err := store.UpdateMicroTaskStatus(loaded[0].ID, StatusDone); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveHandoffSummary(loaded[0].ID, "Exported the public interface."); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = store.GetMicroTasksByTicketID(parent.ID)
+	if err != nil || loaded[0].Status != StatusDone || loaded[0].HandoffSummary != "Exported the public interface." {
+		t.Fatalf("updated micro-task = %+v, %v", loaded, err)
+	}
+	if err := store.Delete(parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = store.GetMicroTasksByTicketID(parent.ID)
+	if err != nil || len(loaded) != 0 {
+		t.Fatalf("cascade delete left micro-tasks: %+v, %v", loaded, err)
+	}
+}
+
+func TestCreateMicroTasksBatchRejectsDuplicatesAtomically(t *testing.T) {
+	store := newTestStore(t)
+	parent, err := store.Create(Ticket{Title: "Parent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.CreateMicroTasksBatch(parent.ID, []MicroTask{
+		{SequenceOrder: 1, Title: "First"},
+		{SequenceOrder: 1, Title: "Duplicate order"},
+	})
+	if !errors.Is(err, ErrInvalidMicroTask) {
+		t.Fatalf("duplicate sequence error = %v, want ErrInvalidMicroTask", err)
+	}
+	tasks, err := store.GetMicroTasksByTicketID(parent.ID)
+	if err != nil || len(tasks) != 0 {
+		t.Fatalf("failed batch persisted tasks: %+v, %v", tasks, err)
+	}
+}
+
+func TestImportPlanPersistsTicketAndMicroTasksTogether(t *testing.T) {
+	store := newTestStore(t)
+	ticket, err := store.ImportPlan(Ticket{
+		Title: "Feature plan", VerifyCmd: "go test ./...",
+	}, []MicroTask{
+		{SequenceOrder: 1, Title: "Add API", TargetFile: "api.go"},
+		{SequenceOrder: 2, Title: "Add tests", TargetFile: "api_test.go"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.GetByID(ticket.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.VerifyCmd != "go test ./..." || len(loaded.MicroTasks) != 2 ||
+		loaded.MicroTasks[0].Title != "Add API" || loaded.MicroTasks[1].SequenceOrder != 2 {
+		t.Fatalf("imported plan did not round-trip: %+v", loaded)
 	}
 }
 

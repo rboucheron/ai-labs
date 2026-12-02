@@ -24,9 +24,10 @@ const (
 )
 
 var (
-	ErrNotInitialized = errors.New("ticketing project is not initialized")
-	ErrNotFound       = errors.New("ticket not found")
-	ErrInvalidTicket  = errors.New("invalid ticket")
+	ErrNotInitialized   = errors.New("ticketing project is not initialized")
+	ErrNotFound         = errors.New("ticket not found")
+	ErrInvalidTicket    = errors.New("invalid ticket")
+	ErrInvalidMicroTask = errors.New("invalid micro-task")
 )
 
 // Store provides SQLite persistence for one project.
@@ -71,7 +72,10 @@ func InitProject(rootPath string) error {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(string(schema)); err != nil {
+	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
+		return fmt.Errorf("enable ticket foreign keys: %w", err)
+	}
+	if err := migrate(db); err != nil {
 		return fmt.Errorf("initialize ticket database: %w", err)
 	}
 	return nil
@@ -93,6 +97,57 @@ func writeSchemaIfMissing(path string, schema []byte) error {
 		return nil
 	}
 	return fmt.Errorf("create ticket schema: %w", err)
+}
+
+func migrate(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin schema migration: %w", err)
+	}
+	defer tx.Rollback()
+
+	schema, err := schemaFS.ReadFile(schemaName)
+	if err != nil {
+		return fmt.Errorf("read embedded schema: %w", err)
+	}
+	if _, err := tx.Exec(string(schema)); err != nil {
+		return fmt.Errorf("apply schema: %w", err)
+	}
+
+	hasVerifyCmd := false
+	rows, err := tx.Query("PRAGMA table_info(tickets)")
+	if err != nil {
+		return fmt.Errorf("inspect ticket schema: %w", err)
+	}
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("read ticket schema: %w", err)
+		}
+		if name == "verify_cmd" {
+			hasVerifyCmd = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("iterate ticket schema: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close ticket schema: %w", err)
+	}
+	if !hasVerifyCmd {
+		if _, err := tx.Exec("ALTER TABLE tickets ADD COLUMN verify_cmd TEXT NOT NULL DEFAULT ''"); err != nil {
+			return fmt.Errorf("add ticket verify_cmd column: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit schema migration: %w", err)
+	}
+	return nil
 }
 
 func ensureGitignore(root string) error {
@@ -183,6 +238,14 @@ func Open(rootPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("connect to ticket database: %w", err)
 	}
+	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("enable ticket foreign keys: %w", err)
+	}
+	if err := migrate(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate ticket database: %w", err)
+	}
 	return &Store{db: db}, nil
 }
 
@@ -213,10 +276,10 @@ func (s *Store) Create(ticket Ticket) (Ticket, error) {
 	ticket.CreatedAt = now
 	ticket.UpdatedAt = now
 	_, err := s.db.Exec(`INSERT INTO tickets
-		(id, title, description, acceptance_criteria, status, priority, assigned_model, execution_log, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(id, title, description, acceptance_criteria, status, priority, assigned_model, execution_log, verify_cmd, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ticket.ID, ticket.Title, ticket.Description, ticket.AcceptanceCriteria,
-		ticket.Status, ticket.Priority, ticket.AssignedModel, ticket.ExecutionLog,
+		ticket.Status, ticket.Priority, ticket.AssignedModel, ticket.ExecutionLog, ticket.VerifyCmd,
 		now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 	if err != nil {
 		return Ticket{}, fmt.Errorf("create ticket: %w", err)
@@ -230,12 +293,16 @@ func (s *Store) GetByID(id string) (Ticket, error) {
 		return Ticket{}, ErrNotInitialized
 	}
 	ticket, err := scanTicket(s.db.QueryRow(`SELECT id, title, description, acceptance_criteria, status, priority,
-		assigned_model, execution_log, created_at, updated_at FROM tickets WHERE id = ?`, id))
+		assigned_model, execution_log, verify_cmd, created_at, updated_at FROM tickets WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Ticket{}, ErrNotFound
 	}
 	if err != nil {
 		return Ticket{}, fmt.Errorf("get ticket: %w", err)
+	}
+	ticket.MicroTasks, err = s.GetMicroTasksByTicketID(ticket.ID)
+	if err != nil {
+		return Ticket{}, fmt.Errorf("load ticket micro-tasks: %w", err)
 	}
 	return ticket, nil
 }
@@ -249,7 +316,7 @@ func (s *Store) List(filterStatus string) ([]Ticket, error) {
 		return nil, fmt.Errorf("%w: unsupported status %q", ErrInvalidTicket, filterStatus)
 	}
 	query := `SELECT id, title, description, acceptance_criteria, status, priority,
-		assigned_model, execution_log, created_at, updated_at FROM tickets`
+		assigned_model, execution_log, verify_cmd, created_at, updated_at FROM tickets`
 	args := []any{}
 	if filterStatus != "" {
 		query += " WHERE status = ?"
@@ -272,6 +339,15 @@ func (s *Store) List(filterStatus string) ([]Ticket, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate tickets: %w", err)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close ticket rows: %w", err)
+	}
+	for i := range tickets {
+		tickets[i].MicroTasks, err = s.GetMicroTasksByTicketID(tickets[i].ID)
+		if err != nil {
+			return nil, fmt.Errorf("load micro-tasks for ticket %s: %w", tickets[i].ID, err)
+		}
+	}
 	return tickets, nil
 }
 
@@ -288,9 +364,9 @@ func (s *Store) Update(ticket Ticket) (Ticket, error) {
 	}
 	now := time.Now().UTC()
 	result, err := s.db.Exec(`UPDATE tickets SET title = ?, description = ?, acceptance_criteria = ?,
-		status = ?, priority = ?, assigned_model = ?, execution_log = ?, updated_at = ? WHERE id = ?`,
+		status = ?, priority = ?, assigned_model = ?, execution_log = ?, verify_cmd = ?, updated_at = ? WHERE id = ?`,
 		ticket.Title, ticket.Description, ticket.AcceptanceCriteria, ticket.Status, ticket.Priority,
-		ticket.AssignedModel, ticket.ExecutionLog, now.Format(time.RFC3339Nano), ticket.ID)
+		ticket.AssignedModel, ticket.ExecutionLog, ticket.VerifyCmd, now.Format(time.RFC3339Nano), ticket.ID)
 	if err != nil {
 		return Ticket{}, fmt.Errorf("update ticket: %w", err)
 	}
@@ -331,7 +407,7 @@ func scanTicket(row rowScanner) (Ticket, error) {
 	var ticket Ticket
 	var createdAt, updatedAt string
 	err := row.Scan(&ticket.ID, &ticket.Title, &ticket.Description, &ticket.AcceptanceCriteria,
-		&ticket.Status, &ticket.Priority, &ticket.AssignedModel, &ticket.ExecutionLog,
+		&ticket.Status, &ticket.Priority, &ticket.AssignedModel, &ticket.ExecutionLog, &ticket.VerifyCmd,
 		&createdAt, &updatedAt)
 	if err != nil {
 		return Ticket{}, err
