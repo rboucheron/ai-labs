@@ -12,10 +12,10 @@ import (
 )
 
 var (
-	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("205"))
-	mutedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+	titleStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("205"))
+	mutedStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
 	focusedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).Bold(true)
-	errorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
+	errorStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
 )
 
 var priorities = []ticketing.Priority{
@@ -27,16 +27,17 @@ var priorities = []ticketing.Priority{
 
 // EditorModel is the Bubble Tea form used to create or edit a ticket.
 type EditorModel struct {
-	title textinput.Model
-	description textarea.Model
-	criteria textarea.Model
+	title         textinput.Model
+	description   textarea.Model
+	criteria      textarea.Model
 	assignedModel textinput.Model
-	priority int
-	focus int
-	editing bool
-	saved bool
-	cancelled bool
-	err string
+	verifyCmd     textinput.Model
+	priority      int
+	focus         int
+	editing       bool
+	saved         bool
+	cancelled     bool
+	err           string
 }
 
 // NewEditor creates a form prefilled with ticket when editing.
@@ -67,6 +68,11 @@ func NewEditor(ticket ticketing.Ticket) EditorModel {
 	model.SetValue(ticket.AssignedModel)
 	model.Width = 72
 
+	verifyCmd := textinput.New()
+	verifyCmd.Placeholder = "Optional (e.g. go vet ./...)"
+	verifyCmd.SetValue(ticket.VerifyCmd)
+	verifyCmd.Width = 72
+
 	priority := 1
 	for i, value := range priorities {
 		if value == ticket.Priority {
@@ -76,7 +82,7 @@ func NewEditor(ticket ticketing.Ticket) EditorModel {
 	}
 	return EditorModel{
 		title: title, description: description, criteria: criteria,
-		assignedModel: model, priority: priority, editing: ticket.ID != "",
+		assignedModel: model, verifyCmd: verifyCmd, priority: priority, editing: ticket.ID != "",
 	}
 }
 
@@ -97,8 +103,10 @@ func (m EditorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "tab", "shift+tab":
 			delta := 1
-			if keyMsg.String() == "shift+tab" { delta = -1 }
-			m.focus = (m.focus + delta + 5) % 5
+			if keyMsg.String() == "shift+tab" {
+				delta = -1
+			}
+			m.focus = (m.focus + delta + 6) % 6
 			m.syncFocus()
 			return m, nil
 		}
@@ -126,6 +134,8 @@ func (m EditorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.criteria, cmd = m.criteria.Update(msg)
 	case 4:
 		m.assignedModel, cmd = m.assignedModel.Update(msg)
+	case 5:
+		m.verifyCmd, cmd = m.verifyCmd.Update(msg)
 	}
 	return m, cmd
 }
@@ -135,32 +145,44 @@ func (m *EditorModel) syncFocus() {
 	m.description.Blur()
 	m.criteria.Blur()
 	m.assignedModel.Blur()
+	m.verifyCmd.Blur()
 	switch m.focus {
-	case 0: m.title.Focus()
-	case 1: m.description.Focus()
-	case 2: m.criteria.Focus()
-	case 4: m.assignedModel.Focus()
+	case 0:
+		m.title.Focus()
+	case 1:
+		m.description.Focus()
+	case 2:
+		m.criteria.Focus()
+	case 4:
+		m.assignedModel.Focus()
+	case 5:
+		m.verifyCmd.Focus()
 	}
 }
 
 // Ticket returns the edited values. The caller persists the returned ticket.
 func (m EditorModel) Ticket() ticketing.Ticket {
 	return ticketing.Ticket{
-		Title: strings.TrimSpace(m.title.Value()),
-		Description: m.description.Value(),
+		Title:              strings.TrimSpace(m.title.Value()),
+		Description:        m.description.Value(),
 		AcceptanceCriteria: m.criteria.Value(),
-		Priority: priorities[m.priority],
-		AssignedModel: strings.TrimSpace(m.assignedModel.Value()),
+		Priority:           priorities[m.priority],
+		AssignedModel:      strings.TrimSpace(m.assignedModel.Value()),
+		VerifyCmd:          strings.TrimSpace(m.verifyCmd.Value()),
 	}
 }
 
-func (m EditorModel) Saved() bool { return m.saved }
+func (m EditorModel) Saved() bool     { return m.saved }
 func (m EditorModel) Cancelled() bool { return m.cancelled }
 
 func (m EditorModel) View() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("SCUDO / TICKET EDITOR"))
-	if m.editing { b.WriteString(mutedStyle.Render("  ·  edit")) } else { b.WriteString(mutedStyle.Render("  ·  new")) }
+	if m.editing {
+		b.WriteString(mutedStyle.Render("  ·  edit"))
+	} else {
+		b.WriteString(mutedStyle.Render("  ·  new"))
+	}
 	b.WriteString("\n\n")
 	b.WriteString(m.fieldLabel(0, "Title"))
 	b.WriteString("\n" + m.title.View() + "\n\n")
@@ -172,20 +194,32 @@ func (m EditorModel) View() string {
 	b.WriteString("\n")
 	for i, priority := range priorities {
 		value := string(priority)
-		if i == m.priority { value = focusedStyle.Render("["+value+"]") } else { value = mutedStyle.Render(" "+value+" ") }
-		if i > 0 { b.WriteString("  ") }
+		if i == m.priority {
+			value = focusedStyle.Render("[" + value + "]")
+		} else {
+			value = mutedStyle.Render(" " + value + " ")
+		}
+		if i > 0 {
+			b.WriteString("  ")
+		}
 		b.WriteString(value)
 	}
 	b.WriteString("\n\n")
 	b.WriteString(m.fieldLabel(4, "Local model (optional)"))
 	b.WriteString("\n" + m.assignedModel.View() + "\n")
-	if m.err != "" { b.WriteString("\n" + errorStyle.Render(m.err) + "\n") }
+	b.WriteString("\n" + m.fieldLabel(5, "Quality Gate command (optional)"))
+	b.WriteString("\n" + m.verifyCmd.View() + "\n")
+	if m.err != "" {
+		b.WriteString("\n" + errorStyle.Render(m.err) + "\n")
+	}
 	b.WriteString("\n" + mutedStyle.Render("Tab / Shift+Tab: navigate  ·  ←/→: priority  ·  Ctrl+S: save  ·  Esc: cancel"))
 	return b.String()
 }
 
 func (m EditorModel) fieldLabel(index int, label string) string {
-	if m.focus == index { return focusedStyle.Render("▸ " + label) }
+	if m.focus == index {
+		return focusedStyle.Render("▸ " + label)
+	}
 	return mutedStyle.Render("  " + label)
 }
 

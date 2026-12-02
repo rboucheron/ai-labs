@@ -363,7 +363,7 @@ func usage() {
 	fmt.Println("  scudo-ai models [--list]")
 	fmt.Println("  scudo-ai max-tokens [--set-tokens N]")
 	fmt.Println("  scudo-ai purge [--runtime] [--models] [--config] [--cache] [--dry-run]")
-	fmt.Println("  scudo-ai ticket init | create | edit <id> | list | run <id> [--model NAME] [--timeout 30m] | run-all [--priority HIGH] [--limit N] [--dry-run] [--git-branch-per-ticket]")
+	fmt.Println("  scudo-ai ticket init | create | import <plan.json> | subtask add <id> --title TITLE | edit <id> | list | run <id> [--model NAME] [--timeout 30m] | run-all [--priority HIGH] [--limit N] [--dry-run] [--git-branch-per-ticket]")
 	fmt.Println("  scudo-ai config")
 	fmt.Println("  scudo-ai version")
 	fmt.Println("  scudo-ai help")

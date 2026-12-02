@@ -30,16 +30,35 @@ const (
 
 // Ticket is a project-scoped unit of work that can later be processed by an agent.
 type Ticket struct {
-	ID                 string    `json:"id"`
-	Title              string    `json:"title"`
-	Description        string    `json:"description"`
-	AcceptanceCriteria string    `json:"acceptanceCriteria"`
-	Status             Status    `json:"status"`
-	Priority           Priority  `json:"priority"`
-	AssignedModel      string    `json:"assignedModel,omitempty"`
-	ExecutionLog       string    `json:"executionLog,omitempty"`
-	CreatedAt          time.Time `json:"createdAt"`
-	UpdatedAt          time.Time `json:"updatedAt"`
+	ID                 string      `json:"id"`
+	Title              string      `json:"title"`
+	Description        string      `json:"description"`
+	AcceptanceCriteria string      `json:"acceptanceCriteria"`
+	Status             Status      `json:"status"`
+	Priority           Priority    `json:"priority"`
+	AssignedModel      string      `json:"assignedModel,omitempty"`
+	ExecutionLog       string      `json:"executionLog,omitempty"`
+	VerifyCmd          string      `json:"verifyCmd,omitempty"`
+	MicroTasks         []MicroTask `json:"micro_tasks,omitempty"`
+	CreatedAt          time.Time   `json:"createdAt"`
+	UpdatedAt          time.Time   `json:"updatedAt"`
+}
+
+// MicroTask is an ordered, atomic unit of work belonging to a parent ticket.
+type MicroTask struct {
+	ID                  string    `json:"id"`
+	TicketID            string    `json:"ticket_id"`
+	SequenceOrder       int       `json:"sequence_order"`
+	Title               string    `json:"title"`
+	Description         string    `json:"description,omitempty"`
+	AcceptanceCriteria  string    `json:"acceptance_criteria,omitempty"`
+	TargetFile          string    `json:"target_file,omitempty"`
+	DependencyContracts []string  `json:"dependency_contracts,omitempty"`
+	Skills              []string  `json:"skills,omitempty"`
+	Status              Status    `json:"status"`
+	HandoffSummary      string    `json:"handoff_summary,omitempty"`
+	CreatedAt           time.Time `json:"created_at,omitempty"`
+	UpdatedAt           time.Time `json:"updated_at,omitempty"`
 }
 
 func (s Status) valid() bool {
@@ -76,6 +95,23 @@ func normalizeTicket(ticket *Ticket) error {
 	}
 	if !ticket.Priority.valid() {
 		return fmt.Errorf("%w: unsupported priority %q", ErrInvalidTicket, ticket.Priority)
+	}
+	return nil
+}
+
+func normalizeMicroTask(task *MicroTask) error {
+	task.Title = strings.TrimSpace(task.Title)
+	if task.Title == "" {
+		return fmt.Errorf("%w: micro-task title is required", ErrInvalidMicroTask)
+	}
+	if task.SequenceOrder < 1 {
+		return fmt.Errorf("%w: sequence order must be positive", ErrInvalidMicroTask)
+	}
+	if task.Status == "" {
+		task.Status = StatusTodo
+	}
+	if !task.Status.valid() {
+		return fmt.Errorf("%w: unsupported status %q", ErrInvalidMicroTask, task.Status)
 	}
 	return nil
 }
