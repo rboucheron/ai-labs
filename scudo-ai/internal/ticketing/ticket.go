@@ -2,9 +2,17 @@ package ticketing
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+)
+
+var (
+	ErrNotInitialized   = errors.New("ticketing project is not initialized")
+	ErrNotFound         = errors.New("ticket not found")
+	ErrInvalidTicket    = errors.New("invalid ticket")
+	ErrInvalidMicroTask = errors.New("invalid micro-task")
 )
 
 // Status represents the lifecycle state of a ticket.
@@ -60,6 +68,14 @@ type MicroTask struct {
 	HandoffSummary      string    `json:"handoff_summary,omitempty"`
 	CreatedAt           time.Time `json:"created_at,omitempty"`
 	UpdatedAt           time.Time `json:"updated_at,omitempty"`
+}
+
+const MaxPlanMicroTasks = 100
+
+// ExecutionPlan is the parent ticket and its persisted ordered micro-tasks.
+type ExecutionPlan struct {
+	Ticket     Ticket      `json:"ticket"`
+	MicroTasks []MicroTask `json:"micro_tasks"`
 }
 
 func (s Status) valid() bool {
