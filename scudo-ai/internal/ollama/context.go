@@ -15,7 +15,7 @@ const (
 	defaultOllamaContext = 4096
 )
 
-// SetOllamaTokens updates the Ollama context window limit on macOS and restarts the app.
+// SetTokens updates the Ollama context window limit on macOS and restarts the app.
 func SetTokens(tokens int) error {
 	if tokens < minTokens || tokens > maxTokens {
 		return fmt.Errorf("token limit %d out of safe bounds (%d - %d) for 16GB RAM", tokens, minTokens, maxTokens)
