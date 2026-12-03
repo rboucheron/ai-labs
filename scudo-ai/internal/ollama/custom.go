@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -60,7 +61,7 @@ func (r *progressReader) Read(data []byte) (int, error) {
 
 // CreateModelFromURL downloads a GGUF, uploads it to Ollama's blob store,
 // then creates a local Ollama model referencing that blob.
-func (c *Client) CreateModelFromURL(ctx context.Context, name, modelURL string, progress func(PullProgress)) error {
+func (c *Client) CreateModelFromURL(ctx context.Context, name, modelURL string, progress func(PullProgress)) (err error) {
 	sourceRequest, err := http.NewRequestWithContext(ctx, http.MethodGet, modelURL, nil)
 	if err != nil {
 		return fmt.Errorf("prepare GGUF download: %w", err)
@@ -69,7 +70,11 @@ func (c *Client) CreateModelFromURL(ctx context.Context, name, modelURL string, 
 	if err != nil {
 		return fmt.Errorf("download GGUF model: %w", err)
 	}
-	defer sourceResponse.Body.Close()
+	defer func() {
+		if closeErr := sourceResponse.Body.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close model download response body: %w", closeErr))
+		}
+	}()
 	if sourceResponse.StatusCode != http.StatusOK {
 		return fmt.Errorf("model URL returned %s while downloading the GGUF", sourceResponse.Status)
 	}
@@ -79,8 +84,16 @@ func (c *Client) CreateModelFromURL(ctx context.Context, name, modelURL string, 
 		return fmt.Errorf("create temporary model file: %w", err)
 	}
 	tempPath := tempFile.Name()
-	defer os.Remove(tempPath)
-	defer tempFile.Close()
+	defer func() {
+		if removeErr := os.Remove(tempPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove temporary model file: %w", removeErr))
+		}
+	}()
+	defer func() {
+		if closeErr := tempFile.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close temporary model file: %w", closeErr))
+		}
+	}()
 
 	hasher := sha256.New()
 	downloadWriter := &progressWriter{writer: io.Discard, total: sourceResponse.ContentLength, status: "Downloading GGUF"}
@@ -121,10 +134,14 @@ func (c *Client) CreateModelFromURL(ctx context.Context, name, modelURL string, 
 	if err != nil {
 		return fmt.Errorf("upload GGUF to Ollama: %w", err)
 	}
-	defer blobResponse.Body.Close()
+	defer func() {
+		if closeErr := blobResponse.Body.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close Ollama blob response body: %w", closeErr))
+		}
+	}()
 	if blobResponse.StatusCode != http.StatusCreated && blobResponse.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(blobResponse.Body, 4096))
-		return fmt.Errorf("Ollama returned %s while storing the GGUF: %s", blobResponse.Status, strings.TrimSpace(string(body)))
+		return fmt.Errorf("ollama returned %s while storing the GGUF: %s", blobResponse.Status, strings.TrimSpace(string(body)))
 	}
 
 	payload, err := json.Marshal(createRequest{
@@ -144,10 +161,14 @@ func (c *Client) CreateModelFromURL(ctx context.Context, name, modelURL string, 
 	if err != nil {
 		return fmt.Errorf("create Ollama model %q: %w", name, err)
 	}
-	defer createResponse.Body.Close()
+	defer func() {
+		if closeErr := createResponse.Body.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close Ollama create response body: %w", closeErr))
+		}
+	}()
 	if createResponse.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(createResponse.Body, 4096))
-		return fmt.Errorf("Ollama returned %s while creating %q: %s", createResponse.Status, name, strings.TrimSpace(string(body)))
+		return fmt.Errorf("ollama returned %s while creating %q: %s", createResponse.Status, name, strings.TrimSpace(string(body)))
 	}
 
 	decoder := json.NewDecoder(createResponse.Body)
@@ -157,14 +178,14 @@ func (c *Client) CreateModelFromURL(ctx context.Context, name, modelURL string, 
 		if err := decoder.Decode(&update); err != nil {
 			if err == io.EOF {
 				if !succeeded {
-					return fmt.Errorf("Ollama ended model creation for %q before reporting success", name)
+					return fmt.Errorf("ollama ended model creation for %q before reporting success", name)
 				}
 				return nil
 			}
 			return fmt.Errorf("read Ollama model creation progress: %w", err)
 		}
 		if update.Error != "" {
-			return fmt.Errorf("Ollama could not create %q: %s", name, update.Error)
+			return fmt.Errorf("ollama could not create %q: %s", name, update.Error)
 		}
 		if strings.EqualFold(update.Status, "success") {
 			succeeded = true

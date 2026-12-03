@@ -29,7 +29,7 @@ func (GitWorktreeHook) Prepare(ctx context.Context, ticket ticketing.Ticket, roo
 		return "", fmt.Errorf("inspect Git working tree: %w", err)
 	}
 	if strings.TrimSpace(status) != "" {
-		return "", fmt.Errorf("Git working tree is not clean; commit or stash changes before enabling --git-branch-per-ticket")
+		return "", fmt.Errorf("git working tree is not clean; commit or stash changes before enabling --git-branch-per-ticket")
 	}
 	id := safeBranchPart.ReplaceAllString(ticket.ID, "-")
 	if id == "" {

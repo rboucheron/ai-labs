@@ -28,8 +28,12 @@ func TestValidateModelURLAcceptsDownloadableGGUF(t *testing.T) {
 	defer server.Close()
 
 	name, err := New(server.URL).ValidateModelURL(context.Background(), server.URL+"/models/My_Model.gguf?download=1")
-	if err != nil { t.Fatalf("ValidateModelURL() error = %v", err) }
-	if name != "custom-my_model" { t.Fatalf("model name = %q", name) }
+	if err != nil {
+		t.Fatalf("ValidateModelURL() error = %v", err)
+	}
+	if name != "custom-my_model" {
+		t.Fatalf("model name = %q", name)
+	}
 }
 
 func TestValidateModelURLRejectsNonGGUF(t *testing.T) {
@@ -41,15 +45,22 @@ func TestValidateModelURLRejectsNonGGUF(t *testing.T) {
 
 func TestValidateModelURLFallsBackToRangeRequest(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodHead { w.WriteHeader(http.StatusMethodNotAllowed); return }
-		if r.Header.Get("Range") != "bytes=0-0" { t.Errorf("Range = %q", r.Header.Get("Range")) }
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if r.Header.Get("Range") != "bytes=0-0" {
+			t.Errorf("Range = %q", r.Header.Get("Range"))
+		}
 		w.WriteHeader(http.StatusPartialContent)
 		_, _ = w.Write([]byte("x"))
 	}))
 	defer server.Close()
 
 	_, err := New(server.URL).ValidateModelURL(context.Background(), server.URL+"/model.gguf")
-	if err != nil { t.Fatalf("ValidateModelURL() error = %v", err) }
+	if err != nil {
+		t.Fatalf("ValidateModelURL() error = %v", err)
+	}
 }
 
 func TestCreateModelFromURLStreamsProgress(t *testing.T) {
@@ -82,8 +93,12 @@ func TestCreateModelFromURLStreamsProgress(t *testing.T) {
 				http.Error(w, "unexpected create request", http.StatusBadRequest)
 				return
 			}
-			fmt.Fprintln(w, `{"status":"reading model metadata"}`)
-			fmt.Fprintln(w, `{"status":"success"}`)
+			if _, err := fmt.Fprintln(w, `{"status":"reading model metadata"}`); err != nil {
+				t.Errorf("write progress response: %v", err)
+			}
+			if _, err := fmt.Fprintln(w, `{"status":"success"}`); err != nil {
+				t.Errorf("write success response: %v", err)
+			}
 		default:
 			http.Error(w, "unexpected request", http.StatusNotFound)
 		}

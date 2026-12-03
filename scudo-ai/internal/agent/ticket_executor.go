@@ -25,7 +25,7 @@ func NewTicketExecutor(client *ollama.Client) *TicketExecutor {
 
 func (e *TicketExecutor) Execute(ctx context.Context, request runner.ExecutionRequest) (runner.ExecutionResult, error) {
 	if e == nil || e.client == nil {
-		return runner.ExecutionResult{}, fmt.Errorf("Ollama client is required")
+		return runner.ExecutionResult{}, fmt.Errorf("ollama client is required")
 	}
 	if strings.TrimSpace(request.Model) == "" {
 		return runner.ExecutionResult{}, fmt.Errorf("model is required")

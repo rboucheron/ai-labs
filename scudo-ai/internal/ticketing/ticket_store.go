@@ -88,7 +88,7 @@ func (s *Store) Update(ticket Ticket) (Ticket, error) {
 }
 
 // Delete removes a ticket by its identifier.
-func (s *Store) Delete(id string) error {
+func (s *Store) Delete(id string) (err error) {
 	if s == nil || s.db == nil {
 		return ErrNotInitialized
 	}
@@ -96,7 +96,11 @@ func (s *Store) Delete(id string) error {
 	if err != nil {
 		return fmt.Errorf("begin ticket deletion: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, fmt.Errorf("rollback ticket deletion: %w", rollbackErr))
+		}
+	}()
 	if _, err := tx.Exec("DELETE FROM micro_tasks WHERE ticket_id = ?", id); err != nil {
 		return fmt.Errorf("delete ticket micro_tasks: %w", err)
 	}

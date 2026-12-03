@@ -15,7 +15,11 @@ func TestCRUDLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}
-	defer store.Close()
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close store: %v", err)
+		}
+	})
 
 	created, err := store.Create(Ticket{
 		Title:              "  Add local backlog  ",

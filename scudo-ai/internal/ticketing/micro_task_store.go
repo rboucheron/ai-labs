@@ -10,7 +10,7 @@ import (
 )
 
 // CreateMicroTasksBatch inserts an ordered set of micro-tasks atomically.
-func (s *Store) CreateMicroTasksBatch(ticketID string, tasks []MicroTask) ([]MicroTask, error) {
+func (s *Store) CreateMicroTasksBatch(ticketID string, tasks []MicroTask) (created []MicroTask, err error) {
 	if s == nil || s.db == nil {
 		return nil, ErrNotInitialized
 	}
@@ -18,7 +18,7 @@ func (s *Store) CreateMicroTasksBatch(ticketID string, tasks []MicroTask) ([]Mic
 	if ticketID == "" {
 		return nil, fmt.Errorf("%w: ticket ID is required", ErrInvalidMicroTask)
 	}
-	tasks, err := prepareMicroTasks(ticketID, tasks)
+	tasks, err = prepareMicroTasks(ticketID, tasks)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +27,11 @@ func (s *Store) CreateMicroTasksBatch(ticketID string, tasks []MicroTask) ([]Mic
 	if err != nil {
 		return nil, fmt.Errorf("begin micro-task batch: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, fmt.Errorf("rollback micro-task batch: %w", rollbackErr))
+		}
+	}()
 	var exists int
 	if err := tx.QueryRow("SELECT 1 FROM tickets WHERE id = ?", ticketID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -45,7 +49,7 @@ func (s *Store) CreateMicroTasksBatch(ticketID string, tasks []MicroTask) ([]Mic
 }
 
 // GetMicroTasksByTicketID returns a ticket's micro-tasks in execution order.
-func (s *Store) GetMicroTasksByTicketID(ticketID string) ([]MicroTask, error) {
+func (s *Store) GetMicroTasksByTicketID(ticketID string) (tasks []MicroTask, err error) {
 	if s == nil || s.db == nil {
 		return nil, ErrNotInitialized
 	}
@@ -56,9 +60,13 @@ func (s *Store) GetMicroTasksByTicketID(ticketID string) ([]MicroTask, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list micro-tasks: %w", err)
 	}
-	defer rows.Close()
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close micro-task rows: %w", closeErr))
+		}
+	}()
 
-	tasks := make([]MicroTask, 0)
+	tasks = make([]MicroTask, 0)
 	for rows.Next() {
 		task, err := scanMicroTask(rows)
 		if err != nil {

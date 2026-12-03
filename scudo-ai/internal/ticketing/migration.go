@@ -2,15 +2,20 @@ package ticketing
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
-func migrate(db *sql.DB) error {
+func migrate(db *sql.DB) (err error) {
 	tx, err := db.Begin()
 	if err != nil {
 		return fmt.Errorf("begin schema migration: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, fmt.Errorf("rollback schema migration: %w", rollbackErr))
+		}
+	}()
 
 	schema, err := schemaFS.ReadFile(schemaName)
 	if err != nil {

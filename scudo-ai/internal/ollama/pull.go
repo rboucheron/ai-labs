@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,8 +24,8 @@ type pullRequest struct {
 }
 
 // PullModel downloads a model and streams progress updates to the caller.
-func (c *Client) PullModel(ctx context.Context, name string, progress func(PullProgress)) error {
-	payload, err := json.Marshal(pullRequest{Name:name, Stream:true})
+func (c *Client) PullModel(ctx context.Context, name string, progress func(PullProgress)) (err error) {
+	payload, err := json.Marshal(pullRequest{Name: name, Stream: true})
 	if err != nil {
 		return fmt.Errorf("encode model pull request: %w", err)
 	}
@@ -38,10 +39,14 @@ func (c *Client) PullModel(ctx context.Context, name string, progress func(PullP
 	if err != nil {
 		return fmt.Errorf("download model %q: %w", name, err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close model-pull response body: %w", closeErr))
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("Ollama returned %s while downloading %q: %s", resp.Status, name, strings.TrimSpace(string(body)))
+		return fmt.Errorf("ollama returned %s while downloading %q: %s", resp.Status, name, strings.TrimSpace(string(body)))
 	}
 
 	decoder := json.NewDecoder(resp.Body)
@@ -51,14 +56,14 @@ func (c *Client) PullModel(ctx context.Context, name string, progress func(PullP
 		if err := decoder.Decode(&update); err != nil {
 			if err == io.EOF {
 				if !succeeded {
-					return fmt.Errorf("Ollama ended the download stream for %q before reporting success", name)
+					return fmt.Errorf("ollama ended the download stream for %q before reporting success", name)
 				}
 				return nil
 			}
 			return fmt.Errorf("read download progress for %q: %w", name, err)
 		}
 		if update.Error != "" {
-			return fmt.Errorf("Ollama could not download %q: %s", name, update.Error)
+			return fmt.Errorf("ollama could not download %q: %s", name, update.Error)
 		}
 		if update.Status == "success" {
 			succeeded = true

@@ -2,6 +2,7 @@ package ollama
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,7 +13,7 @@ import (
 )
 
 // ValidateModelURL verifies that the URL is a reachable direct GGUF download.
-func (c *Client) ValidateModelURL(ctx context.Context, rawURL string) (string, error) {
+func (c *Client) ValidateModelURL(ctx context.Context, rawURL string) (name string, retErr error) {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
 		return "", fmt.Errorf("enter a valid HTTP or HTTPS URL")
@@ -28,7 +29,9 @@ func (c *Client) ValidateModelURL(ctx context.Context, rawURL string) (string, e
 	resp, err := c.httpClient.Do(req)
 	if err == nil {
 		status := resp.StatusCode
-		resp.Body.Close()
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			return "", fmt.Errorf("close model URL check response: %w", closeErr)
+		}
 		if status == http.StatusNotFound || status == http.StatusGone {
 			return "", fmt.Errorf("model URL returned %s; the file cannot be downloaded", resp.Status)
 		}
@@ -43,7 +46,11 @@ func (c *Client) ValidateModelURL(ctx context.Context, rawURL string) (string, e
 	if err != nil {
 		return "", fmt.Errorf("cannot access model URL: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close model download-check response: %w", closeErr))
+		}
+	}()
 	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("model URL returned %s; the file cannot be downloaded", resp.Status)
 	}

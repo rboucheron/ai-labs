@@ -42,7 +42,6 @@ func TestDeleteModelRejectsEmptyName(t *testing.T) {
 	}
 }
 
-
 func TestUnloadModel(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -74,7 +73,6 @@ func TestUnloadModelRejectsEmptyName(t *testing.T) {
 	}
 }
 
-
 func TestChatUsesShortModelKeepAlive(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/chat" {
@@ -102,7 +100,6 @@ func TestChatUsesShortModelKeepAlive(t *testing.T) {
 		t.Fatalf("message content = %q, want ok", message.Content)
 	}
 }
-
 
 func TestListRunningModels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

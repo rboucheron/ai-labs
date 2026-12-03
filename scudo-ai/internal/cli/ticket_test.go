@@ -62,7 +62,11 @@ func TestTicketImportLoadsParentAndOrderedMicroTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close store: %v", err)
+		}
+	})
 	tickets, err := store.List("")
 	if err != nil {
 		t.Fatal(err)

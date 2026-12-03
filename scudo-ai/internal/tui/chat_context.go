@@ -1,11 +1,9 @@
 package tui
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ollama"
@@ -17,17 +15,6 @@ const (
 	warnContextRatio    = 0.70
 	critContextRatio    = 0.90
 )
-
-func resolveContextLimit() int {
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-
-	limit, err := ollama.GetMaxTokens(ctx)
-	if err != nil || limit <= 0 {
-		return defaultContextLimit
-	}
-	return limit
-}
 
 func (m chatModel) estimatePayload() (tokens int, chars int) {
 	for _, msg := range m.history {
