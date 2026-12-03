@@ -59,3 +59,11 @@ func gitOutput(ctx context.Context, dir string, args ...string) (string, error) 
 	}
 	return string(output), nil
 }
+
+func inspectGitStatus(ctx context.Context, workspace string) (string, error) {
+	output, err := gitOutput(ctx, workspace, "status", "--short", "--untracked-files=normal")
+	if err != nil {
+		return "", nil
+	}
+	return strings.TrimSpace(output), nil
+}
