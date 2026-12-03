@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS micro_tasks (
     target_file TEXT NOT NULL DEFAULT '',
     dependency_contracts TEXT NOT NULL DEFAULT '[]',
     skills TEXT NOT NULL DEFAULT '[]',
+    verify_cmd TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL CHECK (status IN ('TODO', 'IN_PROGRESS', 'REVIEW', 'DONE', 'FAILED')),
     handoff_summary TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,

@@ -178,7 +178,10 @@ func (m chatModel) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		resolvedPrompt, count, warnings := m.resolveMentions(prompt)
+		resolvedPrompt, count, warnings := prompt, 0, []string(nil)
+		if !m.orchestrator {
+			resolvedPrompt, count, warnings = m.resolveMentions(prompt)
+		}
 		displayPrompt := prompt
 		if count > 0 {
 			displayPrompt += "\n" + mutedStyle.Render(fmt.Sprintf("↳ %d context reference(s) injected", count))

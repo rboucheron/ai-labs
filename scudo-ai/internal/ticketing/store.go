@@ -143,9 +143,45 @@ func migrate(db *sql.DB) error {
 			return fmt.Errorf("add ticket verify_cmd column: %w", err)
 		}
 	}
+	if err := ensureMicroTaskVerifyCmd(tx); err != nil {
+		return err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit schema migration: %w", err)
+	}
+	return nil
+}
+
+func ensureMicroTaskVerifyCmd(tx *sql.Tx) error {
+	rows, err := tx.Query("PRAGMA table_info(micro_tasks)")
+	if err != nil {
+		return fmt.Errorf("inspect micro-task schema: %w", err)
+	}
+	hasVerifyCmd := false
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("read micro-task schema: %w", err)
+		}
+		if name == "verify_cmd" {
+			hasVerifyCmd = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("iterate micro-task schema: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close micro-task schema: %w", err)
+	}
+	if !hasVerifyCmd {
+		if _, err := tx.Exec("ALTER TABLE micro_tasks ADD COLUMN verify_cmd TEXT NOT NULL DEFAULT ''"); err != nil {
+			return fmt.Errorf("add micro-task verify_cmd column: %w", err)
+		}
 	}
 	return nil
 }
@@ -385,7 +421,15 @@ func (s *Store) Delete(id string) error {
 	if s == nil || s.db == nil {
 		return ErrNotInitialized
 	}
-	result, err := s.db.Exec("DELETE FROM tickets WHERE id = ?", id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin ticket deletion: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM micro_tasks WHERE ticket_id = ?", id); err != nil {
+		return fmt.Errorf("delete ticket micro_tasks: %w", err)
+	}
+	result, err := tx.Exec("DELETE FROM tickets WHERE id = ?", id)
 	if err != nil {
 		return fmt.Errorf("delete ticket: %w", err)
 	}
@@ -395,6 +439,9 @@ func (s *Store) Delete(id string) error {
 	}
 	if affected == 0 {
 		return ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit ticket deletion: %w", err)
 	}
 	return nil
 }

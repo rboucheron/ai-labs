@@ -73,6 +73,7 @@ go build -ldflags="-s -w" -o scudo-ai ./cmd/scudo-ai
 ./scudo-ai chat
 ./scudo-ai chat --model qwen3.5:4b --workspace .
 ./scudo-ai chat --chat-only
+./scudo-ai chat --orchestrator --workspace .
 ./scudo-ai chat --skill playwright
 ./scudo-ai web
 ./scudo-ai web --addr 127.0.0.1:8080 --workspace .
@@ -132,6 +133,19 @@ The UI is built on the Go standard library and does not require a terminal styli
 ## Chat-only mode
 
 Start `./scudo-ai chat --chat-only` to run a conversation without workspace capabilities. This explicit option overrides model tool-calling support: scudo-ai does not register tool definitions with Ollama and does not create a workspace tool executor for the session. File listing, file reading, file writing, and shell-command execution are therefore unavailable; no approval prompt can enable them. The selected workspace path is ignored in this mode. The terminal displays a persistent `CHAT ONLY` warning. This is an application-level capability restriction, not an operating-system sandbox: the local Ollama service and the scudo-ai process still run with the permissions of the user account.
+
+## Orchestrator mode
+
+Initialize the local ticket backlog once, then start the feature planner with a tool-calling model:
+
+```sh
+./scudo-ai ticket init
+./scudo-ai chat --orchestrator --workspace .
+```
+
+The orchestrator uses a dedicated architecture-planning prompt and exposes only `list_project_tree` and `create_execution_plan`. Tree inspection lists paths without reading file contents and skips `.git`, `node_modules`, `target`, `vendor`, and `.ticket-ai`. A successful plan saves its parent ticket and ordered, single-file micro-tasks atomically in `.ticket-ai/tickets.db`; the chat displays the saved ticket and task sequence. The terminal header shows `[MODE: ORCHESTRATOR]`. This mode cannot be combined with `--chat-only` or `--skill`, and curated models without tool-calling support are rejected.
+
+The current checkout's ticket runner does not execute stored micro-tasks sequentially; orchestrator mode creates plans only.
 
 ## Agent security policy
 

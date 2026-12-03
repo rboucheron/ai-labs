@@ -2,12 +2,14 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/memoryguard"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ollama"
+	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/tools"
 )
 
@@ -20,6 +22,7 @@ type responseMsg struct {
 	history []ollama.Message
 	err     error
 }
+type planCreatedMsg struct{ plan ticketing.ExecutionPlan }
 type approvalMsg struct {
 	action   tools.Action
 	response chan bool
@@ -29,12 +32,15 @@ type chatModel struct {
 	ctx              context.Context
 	client           *ollama.Client
 	executor         *tools.Executor
+	planExecutor     *tools.OrchestratorExecutor
+	onPlanCreated    func(ticketing.ExecutionPlan)
 	workspace        string
 	entries          []workspaceEntry
 	model            string
 	think            bool
 	supportsTools    bool
 	chatOnly         bool
+	orchestrator     bool
 	history          []ollama.Message
 	lines            []string
 	input            string
@@ -58,9 +64,26 @@ type chatModel struct {
 }
 
 func Run(ctx context.Context, client *ollama.Client, model string, think bool, systemPrompt, workspace string, supportsTools, chatOnly bool) error {
+	return run(ctx, client, model, think, systemPrompt, workspace, supportsTools, chatOnly, false, nil)
+}
+
+// RunOrchestrator starts the chat UI with read-only workspace inspection and
+// SQLite execution-plan persistence tools.
+func RunOrchestrator(ctx context.Context, client *ollama.Client, model string, think bool, systemPrompt, workspace string, store *ticketing.Store) error {
+	return run(ctx, client, model, think, systemPrompt, workspace, true, false, true, store)
+}
+
+func run(ctx context.Context, client *ollama.Client, model string, think bool, systemPrompt, workspace string, supportsTools, chatOnly, orchestrator bool, store *ticketing.Store) error {
 	var program *tea.Program
 	var executor *tools.Executor
-	if supportsTools {
+	var planExecutor *tools.OrchestratorExecutor
+	if orchestrator {
+		var err error
+		planExecutor, err = tools.NewOrchestratorExecutor(workspace, store)
+		if err != nil {
+			return err
+		}
+	} else if supportsTools {
 		var err error
 		executor, err = tools.NewWithApproval(workspace, func(action tools.Action) bool {
 			if program == nil {
@@ -89,15 +112,24 @@ func Run(ctx context.Context, client *ollama.Client, model string, think bool, s
 		ctx:           ctx,
 		client:        client,
 		executor:      executor,
+		planExecutor:  planExecutor,
 		workspace:     absWorkspace,
 		entries:       indexWorkspace(absWorkspace),
 		model:         model,
 		think:         think,
 		supportsTools: supportsTools,
 		chatOnly:      chatOnly,
+		orchestrator:  orchestrator,
 		width:         80,
 		height:        24,
 		history:       []ollama.Message{{Role: "system", Content: systemPrompt}},
+	}
+	if orchestrator {
+		m.onPlanCreated = func(plan ticketing.ExecutionPlan) {
+			if program != nil {
+				program.Send(planCreatedMsg{plan: plan})
+			}
+		}
 	}
 	program = tea.NewProgram(m, tea.WithAltScreen())
 	_, err := program.Run()
@@ -138,7 +170,9 @@ func (m chatModel) sendMessage() tea.Cmd {
 	return func() tea.Msg {
 		history := append([]ollama.Message(nil), m.history...)
 		var definitions []ollama.Tool
-		if m.supportsTools {
+		if m.orchestrator {
+			definitions = tools.OrchestratorDefinitions()
+		} else if m.supportsTools {
 			definitions = tools.Definitions()
 		}
 		for step := 0; step < 8; step++ {
@@ -150,16 +184,35 @@ func (m chatModel) sendMessage() tea.Cmd {
 			if len(message.ToolCalls) == 0 {
 				return responseMsg{message: message, history: history}
 			}
-			if !m.supportsTools {
+			if !m.supportsTools && !m.orchestrator {
 				return responseMsg{history: history, err: fmt.Errorf("tool calls are disabled for this model")}
 			}
 			for _, call := range message.ToolCalls {
-				result := m.executor.Execute(call.Function.Name, call.Function.Arguments)
+				var result string
+				if m.orchestrator {
+					result = m.planExecutor.Execute(call.Function.Name, call.Function.Arguments)
+					if plan := createdPlanFromToolResult(result); plan != nil && m.onPlanCreated != nil {
+						m.onPlanCreated(*plan)
+					}
+				} else {
+					result = m.executor.Execute(call.Function.Name, call.Function.Arguments)
+				}
 				history = append(history, ollama.Message{Role: "tool", ToolName: call.Function.Name, Content: result})
 			}
 		}
 		return responseMsg{history: history, err: fmt.Errorf("tool-call limit reached for this turn")}
 	}
+}
+
+func createdPlanFromToolResult(result string) *ticketing.ExecutionPlan {
+	var response struct {
+		Success bool                     `json:"success"`
+		Plan    *ticketing.ExecutionPlan `json:"plan"`
+	}
+	if err := json.Unmarshal([]byte(result), &response); err != nil || !response.Success {
+		return nil
+	}
+	return response.Plan
 }
 
 func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -185,6 +238,9 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.appendBlock("scudo-ai", msg.message.Content, false)
+		return m, nil
+	case planCreatedMsg:
+		m.appendBlock("scudo-ai", renderExecutionPlanSummary(msg.plan), false)
 		return m, nil
 	case tea.KeyMsg:
 		return m.handleKeyMsg(msg)

@@ -46,12 +46,22 @@ func (m chatModel) estimatePayload() (tokens int, chars int) {
 		chars += utf8.RuneCountInString("user") + utf8.RuneCountInString(effective) + 12
 	}
 	if m.supportsTools {
-		if raw, err := json.Marshal(tools.Definitions()); err == nil {
+		if raw, err := json.Marshal(m.toolDefinitions()); err == nil {
 			chars += utf8.RuneCountInString(string(raw))
 		}
 	}
 	tokens = (chars + 3) / 4
 	return tokens, chars
+}
+
+func (m chatModel) toolDefinitions() []ollama.Tool {
+	if m.orchestrator {
+		return tools.OrchestratorDefinitions()
+	}
+	if m.supportsTools {
+		return tools.Definitions()
+	}
+	return nil
 }
 
 func (m chatModel) renderContextIndicator() string {
