@@ -35,7 +35,12 @@ func TestSelectorCancelAndNavigationBounds(t *testing.T) {
 	}
 	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyDown})
 	model = updated.(selectorModel)
-	if model.cursor != 0 {
+	if model.cursor != len(model.entries) {
+		t.Fatalf("cursor did not move to the add-model entry: %d", model.cursor)
+	}
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyDown})
+	model = updated.(selectorModel)
+	if model.cursor != len(model.entries) {
 		t.Fatalf("cursor moved below last entry: %d", model.cursor)
 	}
 	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEsc})

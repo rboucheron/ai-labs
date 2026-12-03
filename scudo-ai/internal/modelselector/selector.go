@@ -11,40 +11,35 @@ import (
 )
 
 var (
-	titleStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
-	cursorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
-	currentStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("141"))
+	titleStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
+	cursorStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
+	currentStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("141"))
 	installedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
-	missingStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("221"))
-	mutedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-	errorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
+	missingStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("221"))
+	mutedStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	errorStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
 )
 
 const addModelLabel = "＋ Add a model from URL"
 
 type selectorModel struct {
-	entries []catalog.Model
+	entries   []catalog.Model
 	installed []ollama.Model
-	current string
-	cursor int
-	selected int
+	current   string
+	cursor    int
+	selected  int
 	customURL string
-	err string
-	done bool
+	err       string
+	done      bool
 	cancelled bool
-	input textinput.Model
+	input     textinput.Model
 }
 
 func Select(entries []catalog.Model, installed []ollama.Model, current string) (int, string, bool, error) {
 	if len(entries) == 0 {
 		return -1, "", false, fmt.Errorf("no chat models are available in the catalogue")
 	}
-	input := textinput.New()
-	input.Placeholder = "https://.../model.gguf"
-	input.Prompt = "URL › "
-	input.CharLimit = 2048
-	input.Width = 72
-	m := selectorModel{entries: entries, installed: installed, current: current, selected: -1, input: input}
+	m := selectorModel{entries: entries, installed: installed, current: current, selected: -1, input: newModelURLInput()}
 	program := tea.NewProgram(m, tea.WithAltScreen())
 	result, err := program.Run()
 	if err != nil {
@@ -92,10 +87,19 @@ func (m selectorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "up", "k":
-			if m.cursor > 0 { m.cursor-- }
+			if m.cursor > 0 {
+				m.cursor--
+			}
 		case "down", "j":
-			if m.cursor < len(m.entries) { m.cursor++ }
-			if m.cursor == len(m.entries) { return m, m.input.Focus() }
+			if m.cursor < len(m.entries) {
+				m.cursor++
+			}
+			if m.cursor == len(m.entries) {
+				if m.input.Prompt == "" {
+					m.input = newModelURLInput()
+				}
+				return m, m.input.Focus()
+			}
 		case "enter":
 			m.selected = m.cursor
 			m.done = true
@@ -103,6 +107,15 @@ func (m selectorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+func newModelURLInput() textinput.Model {
+	input := textinput.New()
+	input.Placeholder = "https://.../model.gguf"
+	input.Prompt = "URL › "
+	input.CharLimit = 2048
+	input.Width = 72
+	return input
 }
 
 func (m selectorModel) View() string {
@@ -116,23 +129,33 @@ func (m selectorModel) View() string {
 			nameStyle = nameStyle.Foreground(lipgloss.Color("81")).Bold(true)
 		}
 		status := missingStyle.Render("not installed")
-		if isInstalled(m.installed, entry.Name) { status = installedStyle.Render("● installed") }
-		if m.current == entry.Name { status += " " + currentStyle.Render("◆ default") }
+		if isInstalled(m.installed, entry.Name) {
+			status = installedStyle.Render("● installed")
+		}
+		if m.current == entry.Name {
+			status += " " + currentStyle.Render("◆ default")
+		}
 		view += cursor + nameStyle.Render(entry.Name) + "  " + status + "\n"
 		view += "    " + mutedStyle.Render(entry.Publisher+" · "+entry.Description) + "\n"
 	}
 	cursor := "  "
-	if m.cursor == len(m.entries) { cursor = cursorStyle.Render("› ") }
+	if m.cursor == len(m.entries) {
+		cursor = cursorStyle.Render("› ")
+	}
 	view += "\n" + cursor + titleStyle.Render(addModelLabel) + "\n"
 	view += "    " + m.input.View() + "\n"
 	view += "    " + mutedStyle.Render("Direct GGUF download URL · Ollama will import it as a local model.") + "\n"
-	if m.err != "" { view += "\n" + errorStyle.Render(m.err) + "\n" }
+	if m.err != "" {
+		view += "\n" + errorStyle.Render(m.err) + "\n"
+	}
 	return view
 }
 
 func isInstalled(models []ollama.Model, name string) bool {
 	for _, model := range models {
-		if model.Name == name || model.Name == name+":latest" { return true }
+		if model.Name == name || model.Name == name+":latest" {
+			return true
+		}
 	}
 	return false
 }

@@ -14,6 +14,8 @@ var models = []Model{
 	{Name: "qwen3.5:4b", Publisher: "Alibaba", Description: "Multilingual reasoning and coding with image input.", Capabilities: "Text, vision, tools, thinking", ChatCompatible: true, SupportsTools: true},
 	{Name: "qwen3:4b", Publisher: "Alibaba", Description: "Compact reasoning, coding, and multilingual chat.", Capabilities: "Text, tools, thinking", ChatCompatible: true, SupportsTools: true},
 	{Name: "qwen3-vl:4b", Publisher: "Alibaba", Description: "Vision-language model for screenshots, images, and agent workflows.", Capabilities: "Text, vision, tools, thinking", ChatCompatible: true, SupportsTools: true},
+	{Name: "gemma3:4b", Publisher: "Google", Description: "Compact instruction-following model for chat and multimodal tasks.", Capabilities: "Text, vision", ChatCompatible: true},
+	{Name: "d3:4b", Description: "Specialized model for non-chat decision tasks.", Capabilities: "Reasoning", ChatCompatible: false},
 	{Name: "translategemma:4b", Publisher: "Google", Description: "Specialized translation model covering 55 languages.", Capabilities: "Text, vision (translation)", ChatCompatible: true, SupportsTools: false},
 	{Name: "qwen:4b", Publisher: "Alibaba", Description: "Legacy Qwen 1.5 model; kept for compatibility with existing Ollama installs.", Capabilities: "Text", ChatCompatible: true, SupportsTools: false},
 }

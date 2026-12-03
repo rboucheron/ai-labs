@@ -50,7 +50,7 @@ func (s *Store) GetMicroTasksByTicketID(ticketID string) ([]MicroTask, error) {
 		return nil, ErrNotInitialized
 	}
 	rows, err := s.db.Query(`SELECT id, ticket_id, sequence_order, title, description,
-		acceptance_criteria, target_file, dependency_contracts, skills, status,
+		acceptance_criteria, target_file, dependency_contracts, skills, verify_cmd, status,
 		handoff_summary, created_at, updated_at
 		FROM micro_tasks WHERE ticket_id = ? ORDER BY sequence_order ASC, id ASC`, ticketID)
 	if err != nil {
@@ -213,10 +213,10 @@ func insertMicroTasks(exec sqlExecer, tasks []MicroTask) error {
 		}
 		_, err = exec.Exec(`INSERT INTO micro_tasks
 			(id, ticket_id, sequence_order, title, description, acceptance_criteria,
-			target_file, dependency_contracts, skills, status, handoff_summary, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			target_file, dependency_contracts, skills, verify_cmd, status, handoff_summary, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			task.ID, task.TicketID, task.SequenceOrder, task.Title, task.Description,
-			task.AcceptanceCriteria, task.TargetFile, string(contracts), string(skills),
+			task.AcceptanceCriteria, task.TargetFile, string(contracts), string(skills), task.VerifyCmd,
 			task.Status, task.HandoffSummary, task.CreatedAt.Format(time.RFC3339Nano),
 			task.UpdatedAt.Format(time.RFC3339Nano))
 		if err != nil {
@@ -234,7 +234,7 @@ func scanMicroTask(row microTaskScanner) (MicroTask, error) {
 	var task MicroTask
 	var contracts, skills, createdAt, updatedAt string
 	err := row.Scan(&task.ID, &task.TicketID, &task.SequenceOrder, &task.Title, &task.Description,
-		&task.AcceptanceCriteria, &task.TargetFile, &contracts, &skills, &task.Status,
+		&task.AcceptanceCriteria, &task.TargetFile, &contracts, &skills, &task.VerifyCmd, &task.Status,
 		&task.HandoffSummary, &createdAt, &updatedAt)
 	if err != nil {
 		return MicroTask{}, err

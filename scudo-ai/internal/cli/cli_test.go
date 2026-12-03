@@ -31,6 +31,13 @@ func TestRunRejectsUnknownCommand(t *testing.T) {
 	}
 }
 
+func TestRunChatRejectsConflictingOrchestratorAndChatOnly(t *testing.T) {
+	err := runChat(context.Background(), []string{"--orchestrator", "--chat-only"})
+	if err == nil || !strings.Contains(err.Error(), "cannot be combined with --chat-only") {
+		t.Fatalf("runChat() error = %v, want incompatible-mode error", err)
+	}
+}
+
 func TestEnsureModelMatchesLatestTag(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/tags" {
@@ -64,7 +71,6 @@ func TestEnsureModelReportsMissingModel(t *testing.T) {
 		t.Fatalf("ensureModel() error = %v, want missing-model error", err)
 	}
 }
-
 
 func TestAppendInstalledModelsIncludesUncataloguedModelsWithoutTools(t *testing.T) {
 	entries := appendInstalledModels(nil, []ollama.Model{

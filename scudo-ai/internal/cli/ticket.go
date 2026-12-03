@@ -288,6 +288,7 @@ func editTicket(id string) error {
 	}
 	updated := editor.Ticket()
 	updated.ID = existing.ID
+	updated.VerifyCmd = existing.VerifyCmd
 	if _, err := store.Update(updated); err != nil {
 		return err
 	}
@@ -326,6 +327,7 @@ func listTickets() error {
 		if editor.Saved() {
 			updated := editor.Ticket()
 			updated.ID = selected.ID
+			updated.VerifyCmd = selected.VerifyCmd
 			if _, err := store.Update(updated); err != nil {
 				return err
 			}

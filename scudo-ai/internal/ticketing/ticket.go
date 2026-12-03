@@ -55,6 +55,7 @@ type MicroTask struct {
 	TargetFile          string    `json:"target_file,omitempty"`
 	DependencyContracts []string  `json:"dependency_contracts,omitempty"`
 	Skills              []string  `json:"skills,omitempty"`
+	VerifyCmd           string    `json:"verify_cmd,omitempty"`
 	Status              Status    `json:"status"`
 	HandoffSummary      string    `json:"handoff_summary,omitempty"`
 	CreatedAt           time.Time `json:"created_at,omitempty"`

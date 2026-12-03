@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing"
 )
 
 var (
@@ -41,6 +43,9 @@ func (m chatModel) View() string {
 	header := accentStyle.Render("scudo-ai") + mutedStyle.Render(" · local ai toolkit") +
 		"  " + secondaryStyle.Render("model: "+m.model) +
 		"  " + m.renderContextIndicator()
+	if m.orchestrator {
+		header += "  " + warningStyle.Render("[MODE: ORCHESTRATOR]")
+	}
 	if m.chatOnly {
 		header += "\n" + warningStyle.Render("CHAT ONLY · NO FILE ACCESS · NO COMMAND EXECUTION")
 	}
@@ -88,4 +93,33 @@ func (m chatModel) View() string {
 		visible = append(visible, "")
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, strings.Join(visible, "\n"), footer)
+}
+
+func renderExecutionPlanSummary(plan ticketing.ExecutionPlan) string {
+	var summary strings.Builder
+	fmt.Fprintf(&summary, "Execution plan saved\nParent: %s (%s) · %s",
+		plan.Ticket.Title, plan.Ticket.ID, plan.Ticket.Priority)
+	if plan.Ticket.Description != "" {
+		fmt.Fprintf(&summary, "\nDescription: %s", plan.Ticket.Description)
+	}
+	if plan.Ticket.AcceptanceCriteria != "" {
+		fmt.Fprintf(&summary, "\nAcceptance criteria: %s", plan.Ticket.AcceptanceCriteria)
+	}
+	if plan.Ticket.VerifyCmd != "" {
+		fmt.Fprintf(&summary, "\nQuality gate: %s", plan.Ticket.VerifyCmd)
+	}
+	summary.WriteString("\nMicro-tasks:")
+	for _, task := range plan.MicroTasks {
+		fmt.Fprintf(&summary, "\n  %d. %s — %s", task.SequenceOrder, task.TargetFile, task.Description)
+		if len(task.DependencyContracts) > 0 {
+			fmt.Fprintf(&summary, "\n     Context: %s", strings.Join(task.DependencyContracts, ", "))
+		}
+		if len(task.Skills) > 0 {
+			fmt.Fprintf(&summary, "\n     Skills: %s", strings.Join(task.Skills, ", "))
+		}
+		if task.VerifyCmd != "" {
+			fmt.Fprintf(&summary, "\n     Quality gate: %s", task.VerifyCmd)
+		}
+	}
+	return summary.String()
 }

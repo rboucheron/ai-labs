@@ -16,6 +16,7 @@ import (
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/modelselector"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ollama"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/skills"
+	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/tui"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ui"
 	webui "github.com/rboucheron/AI-Labs/scudo-ai/internal/web"
@@ -262,13 +263,22 @@ func runChat(ctx context.Context, args []string) error {
 	think := flags.Bool("think", false, "Enable model thinking mode when supported")
 	workspace := flags.String("workspace", ".", "Workspace directory accessible to the agent")
 	chatOnly := flags.Bool("chat-only", false, "Disable all workspace tools; chat only, with no file or command access")
+	orchestrator := flags.Bool("orchestrator", false, "Plan features and save an ordered ticket plan to the local backlog")
 	skill := flags.String("skill", "", "Optional QA skill: playwright, maestro, or triage")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 
+	if *orchestrator && *chatOnly {
+		return fmt.Errorf("--orchestrator cannot be combined with --chat-only")
+	}
+	if *orchestrator && *skill != "" {
+		return fmt.Errorf("--orchestrator cannot be combined with --skill")
+	}
 	systemPrompt := "You are scudo-ai, a local software engineering and QA assistant. Inspect before changing files. Never claim an action succeeded unless its tool result confirms it. All user-facing communication must be in English."
-	if *skill != "" {
+	if *orchestrator {
+		systemPrompt = orchestratorSystemPrompt
+	} else if *skill != "" {
 		prompt, err := skills.Load(*skill)
 		if err != nil {
 			return err
@@ -279,6 +289,21 @@ func runChat(ctx context.Context, args []string) error {
 	supportsTools := false
 	if entry, ok := catalog.Find(*model); ok {
 		supportsTools = entry.SupportsTools
+	}
+	if *orchestrator {
+		if entry, ok := catalog.Find(*model); ok && !entry.SupportsTools {
+			return fmt.Errorf("--orchestrator requires a tool-calling model; %q does not support tool calling", *model)
+		}
+		root, err := ticketing.FindProjectRoot(*workspace)
+		if err != nil {
+			return fmt.Errorf("orchestrator requires an initialized ticket backlog; run 'scudo-ai ticket init' first: %w", err)
+		}
+		store, err := ticketing.Open(root)
+		if err != nil {
+			return fmt.Errorf("open orchestrator ticket backlog: %w", err)
+		}
+		defer store.Close()
+		return tui.RunOrchestrator(ctx, ollama.New(cfg.Host), *model, *think, systemPrompt, *workspace, store)
 	}
 	if *chatOnly {
 		supportsTools = false
@@ -358,7 +383,7 @@ func ensureModel(ctx context.Context, client *ollama.Client, name string) (ollam
 func usage() {
 	ui.Banner(os.Stdout, version)
 	fmt.Fprintf(os.Stdout, "%s\n", ui.Strong(os.Stdout, "Usage"))
-	fmt.Println("  scudo-ai [chat] [--model NAME] [--think] [--workspace PATH] [--skill NAME] [--chat-only]")
+	fmt.Println("  scudo-ai [chat] [--model NAME] [--think] [--workspace PATH] [--skill NAME] [--chat-only] [--orchestrator]")
 	fmt.Println("  scudo-ai web [--model NAME] [--think] [--workspace PATH] [--addr HOST:PORT] [--web-dir PATH]")
 	fmt.Println("  scudo-ai models [--list]")
 	fmt.Println("  scudo-ai max-tokens [--set-tokens N]")
