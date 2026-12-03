@@ -10,23 +10,23 @@ import (
 )
 
 type progressUpdate struct {
-	status string
+	status    string
 	completed int64
-	total int64
-	err error
-	done bool
+	total     int64
+	err       error
+	done      bool
 }
 
 type progressModel struct {
-	title string
-	spinner spinner.Model
-	updates chan progressUpdate
+	title     string
+	spinner   spinner.Model
+	updates   chan progressUpdate
 	operation func(func(string, int64, int64)) error
-	status string
+	status    string
 	completed int64
-	total int64
-	err error
-	done bool
+	total     int64
+	err       error
+	done      bool
 }
 
 func ShowProgress(title string, operation func(func(string, int64, int64)) error) error {
@@ -36,9 +36,13 @@ func ShowProgress(title string, operation func(func(string, int64, int64)) error
 	m := progressModel{title: title, spinner: s, updates: make(chan progressUpdate, 16), operation: operation, status: "Preparing download"}
 	program := tea.NewProgram(m, tea.WithAltScreen())
 	result, err := program.Run()
-	if err != nil { return fmt.Errorf("show model download progress: %w", err) }
+	if err != nil {
+		return fmt.Errorf("show model download progress: %w", err)
+	}
 	final, ok := result.(progressModel)
-	if !ok { return fmt.Errorf("download progress screen returned an unexpected state") }
+	if !ok {
+		return fmt.Errorf("download progress screen returned an unexpected state")
+	}
 	return final.err
 }
 
@@ -81,13 +85,15 @@ func (m progressModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m progressModel) View() string {
-	view := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("81")).Render("scudo-ai · "+m.title)
+	view := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("81")).Render("scudo-ai · " + m.title)
 	view += "\n\n" + m.spinner.View() + " " + m.status
 	if m.total > 0 {
 		percent := float64(m.completed) / float64(m.total) * 100
 		width := 32
 		filled := int(percent / 100 * float64(width))
-		if filled > width { filled = width }
+		if filled > width {
+			filled = width
+		}
 		bar := strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
 		view += fmt.Sprintf("\n\n%s  %5.1f%%", lipgloss.NewStyle().Foreground(lipgloss.Color("114")).Render(bar), percent)
 	}
