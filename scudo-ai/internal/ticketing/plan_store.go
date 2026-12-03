@@ -3,12 +3,13 @@ package ticketing
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
 
 // ImportPlan creates a parent ticket and its ordered micro-tasks atomically.
-func (s *Store) ImportPlan(ticket Ticket, tasks []MicroTask) (Ticket, error) {
+func (s *Store) ImportPlan(ticket Ticket, tasks []MicroTask) (result Ticket, err error) {
 	if s == nil || s.db == nil {
 		return Ticket{}, ErrNotInitialized
 	}
@@ -24,7 +25,7 @@ func (s *Store) ImportPlan(ticket Ticket, tasks []MicroTask) (Ticket, error) {
 	}
 	now := time.Now().UTC()
 	ticket.CreatedAt, ticket.UpdatedAt = now, now
-	tasks, err := prepareMicroTasks(ticket.ID, tasks)
+	tasks, err = prepareMicroTasks(ticket.ID, tasks)
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -33,7 +34,11 @@ func (s *Store) ImportPlan(ticket Ticket, tasks []MicroTask) (Ticket, error) {
 	if err != nil {
 		return Ticket{}, fmt.Errorf("begin plan import: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, fmt.Errorf("rollback plan import: %w", rollbackErr))
+		}
+	}()
 	_, err = tx.Exec(`INSERT INTO tickets
 		(id, title, description, acceptance_criteria, status, priority, assigned_model,
 		execution_log, verify_cmd, created_at, updated_at)

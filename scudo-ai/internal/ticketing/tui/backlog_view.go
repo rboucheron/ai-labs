@@ -23,12 +23,12 @@ var (
 func (m BacklogModel) View() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("SCUDO / LOCAL BACKLOG"))
-	b.WriteString(fmt.Sprintf("\n\nFilter: %s   %s\n", focusedStyle.Render(m.filter), mutedStyle.Render("1 TODO · 2 DONE · 3 ALL · f cycle")))
+	fmt.Fprintf(&b, "\n\nFilter: %s   %s\n", focusedStyle.Render(m.filter), mutedStyle.Render("1 TODO · 2 DONE · 3 ALL · f cycle"))
 	visible := m.visible()
 	if m.detail {
 		t := m.selected
 		b.WriteString("\n" + titleStyle.Render(t.Title) + "\n")
-		b.WriteString(fmt.Sprintf("ID: %s\nStatus: %s   Priority: %s\n\n", t.ID, statusLabel(t.Status), priorityLabel(t.Priority)))
+		fmt.Fprintf(&b, "ID: %s\nStatus: %s   Priority: %s\n\n", t.ID, statusLabel(t.Status), priorityLabel(t.Priority))
 		b.WriteString("Description\n" + t.Description + "\n\nAcceptance criteria\n" + t.AcceptanceCriteria + "\n")
 		if t.AssignedModel != "" {
 			b.WriteString("\nModel: " + t.AssignedModel + "\n")
@@ -39,7 +39,7 @@ func (m BacklogModel) View() string {
 		if len(t.MicroTasks) > 0 {
 			b.WriteString("\nMicro-tasks\n")
 			for _, task := range t.MicroTasks {
-				b.WriteString(fmt.Sprintf("%d. %s  %s\n", task.SequenceOrder, task.Title, statusLabel(task.Status)))
+				fmt.Fprintf(&b, "%d. %s  %s\n", task.SequenceOrder, task.Title, statusLabel(task.Status))
 				if task.TargetFile != "" {
 					b.WriteString("   Target: " + task.TargetFile + "\n")
 				}

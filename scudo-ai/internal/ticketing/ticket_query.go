@@ -1,12 +1,13 @@
 package ticketing
 
 import (
+	"errors"
 	"fmt"
 	"time"
 )
 
 // List returns all tickets, optionally filtered by status.
-func (s *Store) List(filterStatus string) ([]Ticket, error) {
+func (s *Store) List(filterStatus string) (tickets []Ticket, err error) {
 	if s == nil || s.db == nil {
 		return nil, ErrNotInitialized
 	}
@@ -25,8 +26,12 @@ func (s *Store) List(filterStatus string) ([]Ticket, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list tickets: %w", err)
 	}
-	defer rows.Close()
-	tickets := make([]Ticket, 0)
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close ticket rows: %w", closeErr))
+		}
+	}()
+	tickets = make([]Ticket, 0)
 	for rows.Next() {
 		ticket, err := scanTicket(rows)
 		if err != nil {

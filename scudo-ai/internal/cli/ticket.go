@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -36,7 +37,9 @@ func runTicket(ctx context.Context, args []string) error {
 			return fmt.Errorf("get working directory: %w", err)
 		}
 		if info, err := os.Stat(filepath.Join(cwd, ".ticket-ai")); err == nil && info.IsDir() {
-			fmt.Fprintf(os.Stdout, "%s\n", ui.Warning(os.Stdout, "Ticket backlog is already initialized in this directory."))
+			if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Warning(os.Stdout, "Ticket backlog is already initialized in this directory.")); err != nil {
+				return fmt.Errorf("write ticket initialization status: %w", err)
+			}
 			return fmt.Errorf("ticketing is already initialized")
 		} else if err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("inspect ticketing directory: %w", err)
@@ -44,7 +47,9 @@ func runTicket(ctx context.Context, args []string) error {
 		if err := ticketing.InitProject(cwd); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓"), ui.Accent(os.Stdout, "Local ticket backlog initialized in .ticket-ai/"))
+		if _, err := fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓"), ui.Accent(os.Stdout, "Local ticket backlog initialized in .ticket-ai/")); err != nil {
+			return fmt.Errorf("write ticket initialization completion: %w", err)
+		}
 		return nil
 	case "create":
 		if len(args) != 1 {
@@ -119,12 +124,16 @@ func firstValue(preferred, fallback string) string {
 	return fallback
 }
 
-func importTicketPlan(path string) error {
+func importTicketPlan(path string) (retErr error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open ticket plan: %w", err)
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close ticket plan: %w", err))
+		}
+	}()
 
 	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()
@@ -144,17 +153,23 @@ func importTicketPlan(path string) error {
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close ticket store: %w", err))
+		}
+	}()
 	ticket, err := store.ImportPlan(plan.Ticket.ticket(), plan.MicroTasks)
 	if err != nil {
 		return fmt.Errorf("import ticket plan: %w", err)
 	}
-	fmt.Fprintf(os.Stdout, "%s %s (%s) · %d micro-task(s)\n",
-		ui.Success(os.Stdout, "✓ Plan imported:"), ticket.Title, ticket.ID, len(ticket.MicroTasks))
+	if _, err := fmt.Fprintf(os.Stdout, "%s %s (%s) · %d micro-task(s)\n",
+		ui.Success(os.Stdout, "✓ Plan imported:"), ticket.Title, ticket.ID, len(ticket.MicroTasks)); err != nil {
+		return fmt.Errorf("write ticket import result: %w", err)
+	}
 	return nil
 }
 
-func runTicketSubtask(args []string) error {
+func runTicketSubtask(args []string) (retErr error) {
 	if len(args) == 0 || args[0] != "add" {
 		return fmt.Errorf("usage: scudo-ai ticket subtask add <ticket-id> --title TITLE [--sequence N] [--description TEXT] [--criteria TEXT] [--target-file PATH] [--dependency-contract TEXT] [--skill NAME]")
 	}
@@ -181,7 +196,11 @@ func runTicketSubtask(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close ticket store: %w", err))
+		}
+	}()
 	parent, err := store.GetByID(flags.Arg(0))
 	if err != nil {
 		return err
@@ -208,8 +227,10 @@ func runTicketSubtask(args []string) error {
 		return fmt.Errorf("create subtask: %w", err)
 	}
 	task := tasks[0]
-	fmt.Fprintf(os.Stdout, "%s %s (#%d · %s)\n",
-		ui.Success(os.Stdout, "✓ Subtask added:"), task.Title, task.SequenceOrder, task.ID)
+	if _, err := fmt.Fprintf(os.Stdout, "%s %s (#%d · %s)\n",
+		ui.Success(os.Stdout, "✓ Subtask added:"), task.Title, task.SequenceOrder, task.ID); err != nil {
+		return fmt.Errorf("write subtask creation result: %w", err)
+	}
 	return nil
 }
 
@@ -237,12 +258,16 @@ func openTicketStore() (string, *ticketing.Store, error) {
 	return root, store, nil
 }
 
-func createTicket() error {
+func createTicket() (retErr error) {
 	_, store, err := openTicketStore()
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close ticket store: %w", err))
+		}
+	}()
 	model := ticketui.NewEditor(ticketing.Ticket{})
 	final, err := tea.NewProgram(model, tea.WithAltScreen()).Run()
 	if err != nil {
@@ -250,7 +275,9 @@ func createTicket() error {
 	}
 	editor, ok := final.(ticketui.EditorModel)
 	if !ok || editor.Cancelled() {
-		fmt.Fprintln(os.Stdout, ui.Muted(os.Stdout, "Ticket creation cancelled."))
+		if _, err := fmt.Fprintln(os.Stdout, ui.Muted(os.Stdout, "Ticket creation cancelled.")); err != nil {
+			return fmt.Errorf("write ticket cancellation message: %w", err)
+		}
 		return nil
 	}
 	if !editor.Saved() {
@@ -260,16 +287,22 @@ func createTicket() error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stdout, "%s %s (%s)\n", ui.Success(os.Stdout, "✓ Ticket created:"), ticket.Title, ticket.ID)
+	if _, err := fmt.Fprintf(os.Stdout, "%s %s (%s)\n", ui.Success(os.Stdout, "✓ Ticket created:"), ticket.Title, ticket.ID); err != nil {
+		return fmt.Errorf("write ticket creation result: %w", err)
+	}
 	return nil
 }
 
-func editTicket(id string) error {
+func editTicket(id string) (retErr error) {
 	_, store, err := openTicketStore()
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close ticket store: %w", err))
+		}
+	}()
 	existing, err := store.GetByID(id)
 	if err != nil {
 		return err
@@ -280,7 +313,9 @@ func editTicket(id string) error {
 	}
 	editor, ok := final.(ticketui.EditorModel)
 	if !ok || editor.Cancelled() {
-		fmt.Fprintln(os.Stdout, ui.Muted(os.Stdout, "Ticket editing cancelled."))
+		if _, err := fmt.Fprintln(os.Stdout, ui.Muted(os.Stdout, "Ticket editing cancelled.")); err != nil {
+			return fmt.Errorf("write ticket cancellation message: %w", err)
+		}
 		return nil
 	}
 	if !editor.Saved() {
@@ -292,16 +327,22 @@ func editTicket(id string) error {
 	if _, err := store.Update(updated); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Ticket updated:"), updated.Title)
+	if _, err := fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Ticket updated:"), updated.Title); err != nil {
+		return fmt.Errorf("write ticket update result: %w", err)
+	}
 	return nil
 }
 
-func listTickets() error {
+func listTickets() (retErr error) {
 	_, store, err := openTicketStore()
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close ticket store: %w", err))
+		}
+	}()
 	tickets, err := store.List("")
 	if err != nil {
 		return err
@@ -331,14 +372,16 @@ func listTickets() error {
 			if _, err := store.Update(updated); err != nil {
 				return err
 			}
-			fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Ticket updated:"), updated.Title)
+			if _, err := fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Ticket updated:"), updated.Title); err != nil {
+				return fmt.Errorf("write ticket update result: %w", err)
+			}
 		}
 	}
 	return nil
 }
 
 // runTicketTask executes a ticket headlessly through the guarded local agent.
-func runTicketTask(ctx context.Context, args []string) error {
+func runTicketTask(ctx context.Context, args []string) (retErr error) {
 	flags := flag.NewFlagSet("ticket run", flag.ContinueOnError)
 	modelFlag := flags.String("model", "", "Ollama model name (defaults to ticket assignment, then scudo-ai config)")
 	timeout := flags.Duration("timeout", 30*time.Minute, "Maximum execution time (e.g. 45m, 2h)")
@@ -357,7 +400,11 @@ func runTicketTask(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close ticket store: %w", err))
+		}
+	}()
 	id := flags.Arg(0)
 	ticket, err := store.GetByID(id)
 	if err != nil {
@@ -371,7 +418,7 @@ func runTicketTask(ctx context.Context, args []string) error {
 	if model == "" {
 		model = config.Load().Model
 	}
-	status := ticketing.StatusReview
+	var status ticketing.Status
 	switch strings.ToLower(strings.TrimSpace(*success)) {
 	case "review":
 		status = ticketing.StatusReview
@@ -387,16 +434,26 @@ func runTicketTask(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stdout, "%s %s · model %s · timeout %s\n",
-		ui.Accent(os.Stdout, "▶ Running ticket"), ticket.Title, model, timeout.String())
+	if _, err := fmt.Fprintf(os.Stdout, "%s %s · model %s · timeout %s\n",
+		ui.Accent(os.Stdout, "▶ Running ticket"), ticket.Title, model, timeout.String()); err != nil {
+		return fmt.Errorf("write ticket execution status: %w", err)
+	}
 	updated, runErr := runner.Run(ctx, id, model, root)
 	if runErr != nil {
-		fmt.Fprintf(os.Stdout, "%s %s\n", ui.Error(os.Stdout, "Ticket failed:"), runErr)
-		fmt.Fprintf(os.Stdout, "  Status: %s\n  Execution log: .ticket-ai/tickets.db\n", updated.Status)
+		if _, err := fmt.Fprintf(os.Stdout, "%s %s\n", ui.Error(os.Stdout, "Ticket failed:"), runErr); err != nil {
+			return fmt.Errorf("write ticket execution error: %w", err)
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "  Status: %s\n  Execution log: .ticket-ai/tickets.db\n", updated.Status); err != nil {
+			return fmt.Errorf("write ticket execution details: %w", err)
+		}
 		return runErr
 	}
-	fmt.Fprintf(os.Stdout, "%s %s · status %s\n", ui.Success(os.Stdout, "✓ Ticket execution completed:"), updated.Title, updated.Status)
-	fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, updated.ExecutionLog))
+	if _, err := fmt.Fprintf(os.Stdout, "%s %s · status %s\n", ui.Success(os.Stdout, "✓ Ticket execution completed:"), updated.Title, updated.Status); err != nil {
+		return fmt.Errorf("write ticket completion status: %w", err)
+	}
+	if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, updated.ExecutionLog)); err != nil {
+		return fmt.Errorf("write ticket execution log: %w", err)
+	}
 	return nil
 }
 
@@ -419,7 +476,7 @@ func reorderTicketRunArgs(args []string) []string {
 
 // runTicketBatch processes the TODO backlog sequentially and always writes a
 // Markdown report after a completed (non dry-run) batch.
-func runTicketBatch(ctx context.Context, args []string) error {
+func runTicketBatch(ctx context.Context, args []string) (retErr error) {
 	flags := flag.NewFlagSet("ticket run-all", flag.ContinueOnError)
 	priority := flags.String("priority", "", "Minimum priority: LOW, MEDIUM, HIGH or CRITICAL")
 	limit := flags.Int("limit", 0, "Maximum number of TODO tickets to execute (0 = unlimited)")
@@ -443,7 +500,11 @@ func runTicketBatch(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close ticket store: %w", err))
+		}
+	}()
 
 	client := ollama.New(config.Load().Host)
 	executor := agent.NewTicketExecutor(client)
@@ -469,26 +530,41 @@ func runTicketBatch(ctx context.Context, args []string) error {
 		options.WorkspaceHook = ticketBatch.GitWorktreeHook{}
 	}
 	if *dryRun {
-		fmt.Fprintf(os.Stdout, "%s\n", ui.Accent(os.Stdout, "▶ Planned ticket batch"))
+		if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Accent(os.Stdout, "▶ Planned ticket batch")); err != nil {
+			return fmt.Errorf("write ticket batch header: %w", err)
+		}
 	} else {
-		fmt.Fprintf(os.Stdout, "%s\n", ui.Accent(os.Stdout, "▶ Starting ticket batch"))
+		if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Accent(os.Stdout, "▶ Starting ticket batch")); err != nil {
+			return fmt.Errorf("write ticket batch header: %w", err)
+		}
 	}
+	var outputErr error
 	summary, err := orchestrator.Run(ctx, options, func(outcome ticketBatch.Outcome) {
+		if outputErr != nil {
+			return
+		}
 		switch outcome.Status {
 		case "SUCCESS":
-			fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓"), outcome.Ticket.Title)
+			_, outputErr = fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓"), outcome.Ticket.Title)
 		case "FAILED":
-			fmt.Fprintf(os.Stdout, "%s %s — %s\n", ui.Error(os.Stdout, "✗"), outcome.Ticket.Title, outcome.Reason)
+			_, outputErr = fmt.Fprintf(os.Stdout, "%s %s — %s\n", ui.Error(os.Stdout, "✗"), outcome.Ticket.Title, outcome.Reason)
 		case "PLANNED":
-			fmt.Fprintf(os.Stdout, "%s %s · %s\n", ui.Muted(os.Stdout, "→"), outcome.Ticket.Title, outcome.Ticket.Priority)
+			_, outputErr = fmt.Fprintf(os.Stdout, "%s %s · %s\n", ui.Muted(os.Stdout, "→"), outcome.Ticket.Title, outcome.Ticket.Priority)
 		}
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stdout, "\nProcessed: %d · Success: %d · Failed: %d · Skipped: %d\n", summary.Processed, summary.Succeeded, summary.Failed, summary.Skipped)
+	if outputErr != nil {
+		return fmt.Errorf("write ticket batch progress: %w", outputErr)
+	}
+	if _, err := fmt.Fprintf(os.Stdout, "\nProcessed: %d · Success: %d · Failed: %d · Skipped: %d\n", summary.Processed, summary.Succeeded, summary.Failed, summary.Skipped); err != nil {
+		return fmt.Errorf("write ticket batch summary: %w", err)
+	}
 	if summary.ReportPath != "" {
-		fmt.Fprintf(os.Stdout, "Report: %s\n", summary.ReportPath)
+		if _, err := fmt.Fprintf(os.Stdout, "Report: %s\n", summary.ReportPath); err != nil {
+			return fmt.Errorf("write ticket batch report path: %w", err)
+		}
 	}
 	if summary.Failed > 0 {
 		return fmt.Errorf("ticket batch completed with %d failure(s); see report", summary.Failed)

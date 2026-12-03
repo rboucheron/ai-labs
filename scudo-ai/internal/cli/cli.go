@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -43,17 +44,20 @@ func Run(ctx context.Context, args []string) error {
 		return runTicket(ctx, args[1:])
 	case "config":
 		cfg := config.Load()
-		ui.Section(os.Stdout, "Configuration")
+		if err := ui.Section(os.Stdout, "Configuration"); err != nil {
+			return fmt.Errorf("write configuration heading: %w", err)
+		}
 		fmt.Printf("  %-14s %s\n  %-14s %s\n", ui.Muted(os.Stdout, "Model"), ui.Accent(os.Stdout, cfg.Model), ui.Muted(os.Stdout, "Ollama host"), cfg.Host)
 		return nil
 	case "version":
 		fmt.Printf("%s %s\n", ui.Accent(os.Stdout, "scudo-ai"), version)
 		return nil
 	case "help", "-h", "--help":
-		usage()
-		return nil
+		return usage()
 	default:
-		usage()
+		if err := usage(); err != nil {
+			return err
+		}
 		return fmt.Errorf("unknown command %q", args[0])
 	}
 }
@@ -76,7 +80,9 @@ func runMaxTokens(ctx context.Context, args []string) error {
 		if err := ollama.SetTokens(*setTokens); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Ollama context limit updated to"), ui.Accent(os.Stdout, fmt.Sprintf("%d tokens", *setTokens)))
+		if _, err := fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Ollama context limit updated to"), ui.Accent(os.Stdout, fmt.Sprintf("%d tokens", *setTokens))); err != nil {
+			return fmt.Errorf("write context-limit update: %w", err)
+		}
 		return nil
 	}
 
@@ -84,7 +90,9 @@ func runMaxTokens(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stdout, "%s %s\n", ui.Muted(os.Stdout, "Current Ollama max context:"), ui.Accent(os.Stdout, fmt.Sprintf("%d tokens", current)))
+	if _, err := fmt.Fprintf(os.Stdout, "%s %s\n", ui.Muted(os.Stdout, "Current Ollama max context:"), ui.Accent(os.Stdout, fmt.Sprintf("%d tokens", current))); err != nil {
+		return fmt.Errorf("write current context limit: %w", err)
+	}
 	return nil
 }
 
@@ -100,9 +108,11 @@ func runModels(ctx context.Context, args []string) error {
 	var installed []ollama.Model
 	if err := client.Available(ctx); err != nil {
 		if !*listOnly {
-			return fmt.Errorf("%w. Start Ollama with 'ollama serve' to select or download a model.", err)
+			return fmt.Errorf("%w: start Ollama with 'ollama serve' to select or download a model", err)
 		}
-		fmt.Fprintf(os.Stdout, "%s %v\n\n", ui.Warning(os.Stdout, "Ollama unavailable:"), err)
+		if _, writeErr := fmt.Fprintf(os.Stdout, "%s %v\n\n", ui.Warning(os.Stdout, "Ollama unavailable:"), err); writeErr != nil {
+			return fmt.Errorf("write Ollama warning: %w", writeErr)
+		}
 	} else {
 		var err error
 		installed, err = client.ListModels(ctx)
@@ -113,9 +123,10 @@ func runModels(ctx context.Context, args []string) error {
 
 	entries := appendInstalledModels(catalog.ChatModels(), installed)
 	if *listOnly {
-		ui.Banner(os.Stdout, version)
-		printModelCatalogue(entries, installed, cfg.Model)
-		return nil
+		if err := ui.Banner(os.Stdout, version); err != nil {
+			return fmt.Errorf("write model banner: %w", err)
+		}
+		return printModelCatalogue(entries, installed, cfg.Model)
 	}
 
 	index, customURL, selectedOK, err := modelselector.Select(entries, installed, cfg.Model)
@@ -123,7 +134,9 @@ func runModels(ctx context.Context, args []string) error {
 		return err
 	}
 	if !selectedOK {
-		fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Selection cancelled."))
+		if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Selection cancelled.")); err != nil {
+			return fmt.Errorf("write selection cancellation: %w", err)
+		}
 		return nil
 	}
 
@@ -138,7 +151,9 @@ func runModels(ctx context.Context, args []string) error {
 		if isInstalled(installed, modelName) {
 			return fmt.Errorf("model %q is already installed; select it from the model list", modelName)
 		}
-		fmt.Fprintf(os.Stdout, "%s\n", ui.Accent(os.Stdout, "Importing "+modelName))
+		if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Accent(os.Stdout, "Importing "+modelName)); err != nil {
+			return fmt.Errorf("write model import status: %w", err)
+		}
 		err = modelselector.ShowProgress("Import model from URL", func(update func(string, int64, int64)) error {
 			return client.CreateModelFromURL(ctx, modelName, customURL, func(progress ollama.PullProgress) {
 				update(progress.Status, progress.Completed, progress.Total)
@@ -152,24 +167,30 @@ func runModels(ctx context.Context, args []string) error {
 			return fmt.Errorf("model import completed but Ollama model list could not be refreshed: %w", err)
 		}
 		if !isInstalled(installed, modelName) {
-			return fmt.Errorf("Ollama reported a completed import but %q is not present in its model list", modelName)
+			return fmt.Errorf("ollama reported a completed import but %q is not present in its model list", modelName)
 		}
 		selected = catalog.Model{Name: modelName, Publisher: "Custom URL", Description: "Imported from a remote GGUF file.", Capabilities: "Text · GGUF", ChatCompatible: true, SupportsTools: false}
-		fmt.Fprintf(os.Stdout, "\n%s\n", ui.Success(os.Stdout, "Model imported and added to the selection list."))
+		if _, err := fmt.Fprintf(os.Stdout, "\n%s\n", ui.Success(os.Stdout, "Model imported and added to the selection list.")); err != nil {
+			return fmt.Errorf("write model import completion: %w", err)
+		}
 	} else {
 		selected = entries[index]
 	}
 
 	if !isCustom && !isInstalled(installed, selected.Name) {
 		reader := bufio.NewReader(os.Stdin)
-		ui.Prompt(os.Stdout, fmt.Sprintf("%s is not installed. Download it? [Y/n] ›", selected.Name))
+		if err := ui.Prompt(os.Stdout, fmt.Sprintf("%s is not installed. Download it? [Y/n] ›", selected.Name)); err != nil {
+			return fmt.Errorf("write download prompt: %w", err)
+		}
 		answer, readErr := reader.ReadString('\n')
 		if readErr != nil && answer == "" {
 			return fmt.Errorf("read download confirmation: %w", readErr)
 		}
 		answer = strings.ToLower(strings.TrimSpace(answer))
 		if answer != "" && answer != "y" && answer != "yes" {
-			fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Download cancelled. Default model unchanged."))
+			if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Download cancelled. Default model unchanged.")); err != nil {
+				return fmt.Errorf("write download cancellation: %w", err)
+			}
 			return nil
 		}
 		if err := modelselector.ShowProgress("Download "+selected.Name, func(update func(string, int64, int64)) error {
@@ -179,26 +200,40 @@ func runModels(ctx context.Context, args []string) error {
 		}); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stdout, "\n%s\n", ui.Success(os.Stdout, "Download completed."))
+		if _, err := fmt.Fprintf(os.Stdout, "\n%s\n", ui.Success(os.Stdout, "Download completed.")); err != nil {
+			return fmt.Errorf("write download completion: %w", err)
+		}
 	}
 
 	if err := config.SaveModel(selected.Name); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Default model set to"), ui.Accent(os.Stdout, selected.Name))
-	fmt.Fprintf(os.Stdout, "  Run %s to start chatting.\n", ui.Strong(os.Stdout, "scudo-ai chat"))
+	if _, err := fmt.Fprintf(os.Stdout, "%s %s\n", ui.Success(os.Stdout, "✓ Default model set to"), ui.Accent(os.Stdout, selected.Name)); err != nil {
+		return fmt.Errorf("write selected model: %w", err)
+	}
+	if _, err := fmt.Fprintf(os.Stdout, "  Run %s to start chatting.\n", ui.Strong(os.Stdout, "scudo-ai chat")); err != nil {
+		return fmt.Errorf("write chat instruction: %w", err)
+	}
 	if !selected.SupportsTools {
-		fmt.Fprintf(os.Stdout, "%s\n", ui.Warning(os.Stdout, "This model does not advertise tool calling; chat-only mode will be used."))
+		if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Warning(os.Stdout, "This model does not advertise tool calling; chat-only mode will be used.")); err != nil {
+			return fmt.Errorf("write model capability warning: %w", err)
+		}
 	}
 	if config.ModelEnvironmentValue() != "" {
-		fmt.Fprintf(os.Stdout, "%s\n", ui.Warning(os.Stdout, "SCUDO_AI_MODEL (or legacy QCODE_MODEL) overrides the saved default until unset."))
+		if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Warning(os.Stdout, "SCUDO_AI_MODEL (or legacy QCODE_MODEL) overrides the saved default until unset.")); err != nil {
+			return fmt.Errorf("write model override warning: %w", err)
+		}
 	}
 	return nil
 }
 
-func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, current string) {
-	ui.Section(os.Stdout, "Ollama model library · chat models")
-	fmt.Fprintf(os.Stdout, "  %s\n\n", ui.Muted(os.Stdout, "Choose a model to make it your local default."))
+func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, current string) error {
+	if err := ui.Section(os.Stdout, "Ollama model library · chat models"); err != nil {
+		return fmt.Errorf("write model-library heading: %w", err)
+	}
+	if _, err := fmt.Fprintf(os.Stdout, "  %s\n\n", ui.Muted(os.Stdout, "Choose a model to make it your local default.")); err != nil {
+		return fmt.Errorf("write model-selection instruction: %w", err)
+	}
 	for index, model := range entries {
 		status := ui.Warning(os.Stdout, "not installed")
 		if isInstalled(installed, model.Name) {
@@ -208,15 +243,28 @@ func printModelCatalogue(entries []catalog.Model, installed []ollama.Model, curr
 		if current == model.Name {
 			marker = ui.Accent(os.Stdout, "◆")
 		}
-		fmt.Fprintf(os.Stdout, " %s %s %-23s %s\n", marker, ui.Muted(os.Stdout, fmt.Sprintf("%2d.", index+1)), ui.Strong(os.Stdout, model.Name), status)
-		fmt.Fprintf(os.Stdout, "      %s · %s\n", model.Publisher, ui.Muted(os.Stdout, model.Description))
-		fmt.Fprintf(os.Stdout, "      %s %s\n\n", ui.Muted(os.Stdout, "Capabilities:"), model.Capabilities)
+		if _, err := fmt.Fprintf(os.Stdout, " %s %s %-23s %s\n", marker, ui.Muted(os.Stdout, fmt.Sprintf("%2d.", index+1)), ui.Strong(os.Stdout, model.Name), status); err != nil {
+			return fmt.Errorf("write model entry: %w", err)
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "      %s · %s\n", model.Publisher, ui.Muted(os.Stdout, model.Description)); err != nil {
+			return fmt.Errorf("write model description: %w", err)
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "      %s %s\n\n", ui.Muted(os.Stdout, "Capabilities:"), model.Capabilities); err != nil {
+			return fmt.Errorf("write model capabilities: %w", err)
+		}
 	}
-	fmt.Fprintf(os.Stdout, "  %s\n", ui.Muted(os.Stdout, "◆ Current default  ·  ● Installed"))
-	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Muted(os.Stdout, "Specialized 4B models (not conversational):"))
+	if _, err := fmt.Fprintf(os.Stdout, "  %s\n", ui.Muted(os.Stdout, "◆ Current default  ·  ● Installed")); err != nil {
+		return fmt.Errorf("write model legend: %w", err)
+	}
+	if _, err := fmt.Fprintf(os.Stdout, "\n%s\n", ui.Muted(os.Stdout, "Specialized 4B models (not conversational):")); err != nil {
+		return fmt.Errorf("write specialized model heading: %w", err)
+	}
 	for _, model := range catalog.SpecializedModels() {
-		fmt.Fprintf(os.Stdout, "  %s %-26s %s\n", ui.Muted(os.Stdout, "–"), model.Name, ui.Muted(os.Stdout, model.Description))
+		if _, err := fmt.Fprintf(os.Stdout, "  %s %-26s %s\n", ui.Muted(os.Stdout, "–"), model.Name, ui.Muted(os.Stdout, model.Description)); err != nil {
+			return fmt.Errorf("write specialized model: %w", err)
+		}
 	}
+	return nil
 }
 
 func appendInstalledModels(entries []catalog.Model, installed []ollama.Model) []catalog.Model {
@@ -256,7 +304,7 @@ func isInstalled(installed []ollama.Model, name string) bool {
 	return false
 }
 
-func runChat(ctx context.Context, args []string) error {
+func runChat(ctx context.Context, args []string) (retErr error) {
 	cfg := config.Load()
 	flags := flag.NewFlagSet("chat", flag.ContinueOnError)
 	model := flags.String("model", cfg.Model, "Ollama model name")
@@ -302,7 +350,11 @@ func runChat(ctx context.Context, args []string) error {
 		if err != nil {
 			return fmt.Errorf("open orchestrator ticket backlog: %w", err)
 		}
-		defer store.Close()
+		defer func() {
+			if err := store.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("close orchestrator ticket backlog: %w", err))
+			}
+		}()
 		return tui.RunOrchestrator(ctx, ollama.New(cfg.Host), *model, *think, systemPrompt, *workspace, store)
 	}
 	if *chatOnly {
@@ -334,7 +386,7 @@ func runWeb(ctx context.Context, args []string) error {
 
 	client := ollama.New(cfg.Host)
 	if err := client.Available(ctx); err != nil {
-		return fmt.Errorf("%w. Start Ollama with 'ollama serve' and verify OLLAMA_HOST.", err)
+		return fmt.Errorf("%w: start Ollama with 'ollama serve' and verify OLLAMA_HOST", err)
 	}
 	modelInfo, err := ensureModel(ctx, client, *model)
 	if err != nil {
@@ -356,9 +408,15 @@ func runWeb(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stdout, "%s\n", ui.Success(os.Stdout, "scudo-ai web interface is ready."))
-	fmt.Fprintf(os.Stdout, "  Model: %s\n  Workspace: %s\n  URL: http://%s\n", ui.Accent(os.Stdout, *model), *workspace, *addr)
-	fmt.Fprintf(os.Stdout, "  Press Ctrl+C to stop the local server.\n")
+	if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Success(os.Stdout, "scudo-ai web interface is ready.")); err != nil {
+		return fmt.Errorf("write web readiness message: %w", err)
+	}
+	if _, err := fmt.Fprintf(os.Stdout, "  Model: %s\n  Workspace: %s\n  URL: http://%s\n", ui.Accent(os.Stdout, *model), *workspace, *addr); err != nil {
+		return fmt.Errorf("write web server details: %w", err)
+	}
+	if _, err := fmt.Fprintf(os.Stdout, "  Press Ctrl+C to stop the local server.\n"); err != nil {
+		return fmt.Errorf("write web server instruction: %w", err)
+	}
 	httpServer := &http.Server{Addr: *addr, Handler: server.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	err = httpServer.ListenAndServe()
 	if err == http.ErrServerClosed {
@@ -380,25 +438,60 @@ func ensureModel(ctx context.Context, client *ollama.Client, name string) (ollam
 	return ollama.Model{}, fmt.Errorf("model %q is not installed; download it with 'ollama pull %s' or select it with 'scudo-ai models'", name, name)
 }
 
-func usage() {
-	ui.Banner(os.Stdout, version)
-	fmt.Fprintf(os.Stdout, "%s\n", ui.Strong(os.Stdout, "Usage"))
-	fmt.Println("  scudo-ai [chat] [--model NAME] [--think] [--workspace PATH] [--skill NAME] [--chat-only] [--orchestrator]")
-	fmt.Println("  scudo-ai web [--model NAME] [--think] [--workspace PATH] [--addr HOST:PORT] [--web-dir PATH]")
-	fmt.Println("  scudo-ai models [--list]")
-	fmt.Println("  scudo-ai max-tokens [--set-tokens N]")
-	fmt.Println("  scudo-ai purge [--runtime] [--models] [--config] [--cache] [--dry-run]")
-	fmt.Println("  scudo-ai ticket init | create | import <plan.json> | subtask add <id> --title TITLE | edit <id> | list | run <id> [--model NAME] [--timeout 30m] | run-all [--priority HIGH] [--limit N] [--dry-run] [--git-branch-per-ticket]")
-	fmt.Println("  scudo-ai config")
-	fmt.Println("  scudo-ai version")
-	fmt.Println("  scudo-ai help")
-	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Model management"))
-	fmt.Println("  scudo-ai models         Interactively choose, download, or import a model from a GGUF URL")
-	fmt.Println("  scudo-ai models --list  List curated and locally installed chat models")
-	fmt.Println("  scudo-ai purge          Unload model memory and optionally remove models/scudo-ai data (requires PURGE confirmation)")
-	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Skills:")+" playwright, maestro, triage")
-	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Strong(os.Stdout, "Environment"))
-	fmt.Println("  SCUDO_AI_MODEL Default model override (legacy QCODE_MODEL is also supported; default: " + config.DefaultModel + ")")
-	fmt.Println("  OLLAMA_HOST   Ollama API URL (default: " + config.DefaultHost + ")")
-	fmt.Println("  SCUDO_AI_WEB_DIR Optional path to built web assets (legacy QCODE_WEB_DIR is also supported; default: web/dist)")
+func usage() error {
+	if err := ui.Banner(os.Stdout, version); err != nil {
+		return fmt.Errorf("write help banner: %w", err)
+	}
+	write := func(format string, args ...any) error {
+		if _, err := fmt.Fprintf(os.Stdout, format, args...); err != nil {
+			return fmt.Errorf("write help: %w", err)
+		}
+		return nil
+	}
+	if err := write("%s\n", ui.Strong(os.Stdout, "Usage")); err != nil {
+		return err
+	}
+	for _, line := range []string{
+		"  scudo-ai [chat] [--model NAME] [--think] [--workspace PATH] [--skill NAME] [--chat-only] [--orchestrator]",
+		"  scudo-ai web [--model NAME] [--think] [--workspace PATH] [--addr HOST:PORT] [--web-dir PATH]",
+		"  scudo-ai models [--list]",
+		"  scudo-ai max-tokens [--set-tokens N]",
+		"  scudo-ai purge [--runtime] [--models] [--config] [--cache] [--dry-run]",
+		"  scudo-ai ticket init | create | import <plan.json> | subtask add <id> --title TITLE | edit <id> | list | run <id> [--model NAME] [--timeout 30m] | run-all [--priority HIGH] [--limit N] [--dry-run] [--git-branch-per-ticket]",
+		"  scudo-ai config",
+		"  scudo-ai version",
+		"  scudo-ai help",
+	} {
+		if err := write("%s\n", line); err != nil {
+			return err
+		}
+	}
+	if err := write("\n%s\n", ui.Strong(os.Stdout, "Model management")); err != nil {
+		return err
+	}
+	for _, line := range []string{
+		"  scudo-ai models         Interactively choose, download, or import a model from a GGUF URL",
+		"  scudo-ai models --list  List curated and locally installed chat models",
+		"  scudo-ai purge          Unload model memory and optionally remove models/scudo-ai data (requires PURGE confirmation)",
+	} {
+		if err := write("%s\n", line); err != nil {
+			return err
+		}
+	}
+	if err := write("\n%s\n", ui.Strong(os.Stdout, "Skills:")+" playwright, maestro, triage"); err != nil {
+		return err
+	}
+	if err := write("\n%s\n", ui.Strong(os.Stdout, "Environment")); err != nil {
+		return err
+	}
+	for _, line := range []string{
+		"  SCUDO_AI_MODEL Default model override (legacy QCODE_MODEL is also supported; default: " + config.DefaultModel + ")",
+		"  OLLAMA_HOST   Ollama API URL (default: " + config.DefaultHost + ")",
+		"  SCUDO_AI_WEB_DIR Optional path to built web assets (legacy QCODE_WEB_DIR is also supported; default: web/dist)",
+	} {
+		if err := write("%s\n", line); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -65,7 +65,11 @@ func TestOpenMigratesLegacyDatabaseIdempotently(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Open() after migration: %v", err)
 	}
-	defer store.Close()
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close store: %v", err)
+		}
+	})
 	got, err := store.GetByID(ticket.ID)
 	if err != nil {
 		t.Fatal(err)

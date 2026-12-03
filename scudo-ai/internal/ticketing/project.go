@@ -23,7 +23,7 @@ const (
 )
 
 // InitProject creates the project-local ticketing directory, schema and database.
-func InitProject(rootPath string) error {
+func InitProject(rootPath string) (retErr error) {
 	root, err := filepath.Abs(rootPath)
 	if err != nil {
 		return fmt.Errorf("resolve project path: %w", err)
@@ -57,7 +57,11 @@ func InitProject(rootPath string) error {
 	if err != nil {
 		return fmt.Errorf("open ticket database: %w", err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close ticket database: %w", err))
+		}
+	}()
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
 		return fmt.Errorf("enable ticket foreign keys: %w", err)
@@ -72,8 +76,7 @@ func writeSchemaIfMissing(path string, schema []byte) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err == nil {
 		if _, writeErr := file.Write(schema); writeErr != nil {
-			_ = file.Close()
-			return fmt.Errorf("write ticket schema: %w", writeErr)
+			return errors.Join(fmt.Errorf("write ticket schema: %w", writeErr), file.Close())
 		}
 		if closeErr := file.Close(); closeErr != nil {
 			return fmt.Errorf("close ticket schema: %w", closeErr)
@@ -86,7 +89,7 @@ func writeSchemaIfMissing(path string, schema []byte) error {
 	return fmt.Errorf("create ticket schema: %w", err)
 }
 
-func ensureGitignore(root string) error {
+func ensureGitignore(root string) (retErr error) {
 	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -99,7 +102,11 @@ func ensureGitignore(root string) error {
 	if err != nil {
 		return fmt.Errorf("open project .gitignore: %w", err)
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close project .gitignore: %w", err))
+		}
+	}()
 
 	content, err := io.ReadAll(file)
 	if err != nil {

@@ -29,9 +29,15 @@ func TestPullModelStreamsProgress(t *testing.T) {
 			http.Error(w, "unexpected pull request", http.StatusBadRequest)
 			return
 		}
-		fmt.Fprintln(w, `{"status":"pulling manifest"}`)
-		fmt.Fprintln(w, `{"status":"downloading","completed":50,"total":100}`)
-		fmt.Fprintln(w, `{"status":"success"}`)
+		for _, line := range []string{
+			`{"status":"pulling manifest"}`,
+			`{"status":"downloading","completed":50,"total":100}`,
+			`{"status":"success"}`,
+		} {
+			if _, err := fmt.Fprintln(w, line); err != nil {
+				t.Errorf("write pull progress: %v", err)
+			}
+		}
 	}))
 	defer server.Close()
 
@@ -53,7 +59,9 @@ func TestPullModelStreamsProgress(t *testing.T) {
 
 func TestPullModelReturnsRegistryError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintln(w, `{"error":"model not found"}`)
+		if _, err := fmt.Fprintln(w, `{"error":"model not found"}`); err != nil {
+			t.Errorf("write error response: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -65,7 +73,9 @@ func TestPullModelReturnsRegistryError(t *testing.T) {
 
 func TestPullModelRejectsIncompleteStream(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintln(w, `{"status":"downloading","completed":50,"total":100}`)
+		if _, err := fmt.Fprintln(w, `{"status":"downloading","completed":50,"total":100}`); err != nil {
+			t.Errorf("write pull progress: %v", err)
+		}
 	}))
 	defer server.Close()
 

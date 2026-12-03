@@ -36,6 +36,7 @@ func ShowProgress(title string, operation func(func(string, int64, int64)) error
 	m := progressModel{title: title, spinner: s, updates: make(chan progressUpdate, 16), operation: operation, status: "Preparing download"}
 	program := tea.NewProgram(m, tea.WithAltScreen())
 	result, err := program.Run()
+
 	if err != nil {
 		return fmt.Errorf("show model download progress: %w", err)
 	}
@@ -47,7 +48,7 @@ func ShowProgress(title string, operation func(func(string, int64, int64)) error
 }
 
 func (m progressModel) Init() tea.Cmd {
-	return tea.Batch(spinner.Tick, runOperation(m.operation, m.updates))
+	return tea.Batch(m.spinner.Tick, runOperation(m.operation, m.updates))
 }
 
 func runOperation(operation func(func(string, int64, int64)) error, updates chan progressUpdate) tea.Cmd {

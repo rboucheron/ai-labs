@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -78,7 +79,7 @@ type chatResponse struct {
 	Error   string  `json:"error"`
 }
 
-func (c *Client) Available(ctx context.Context) error {
+func (c *Client) Available(ctx context.Context) (err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.host+"/api/tags", nil)
 	if err != nil {
 		return fmt.Errorf("create Ollama availability request: %w", err)
@@ -87,14 +88,18 @@ func (c *Client) Available(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("connect to Ollama at %s: %w", c.host, err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close Ollama response body: %w", closeErr))
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("Ollama returned %s", resp.Status)
+		return fmt.Errorf("ollama returned %s", resp.Status)
 	}
 	return nil
 }
 
-func (c *Client) ListModels(ctx context.Context) ([]Model, error) {
+func (c *Client) ListModels(ctx context.Context) (models []Model, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.host+"/api/tags", nil)
 	if err != nil {
 		return nil, fmt.Errorf("create model-list request: %w", err)
@@ -103,9 +108,13 @@ func (c *Client) ListModels(ctx context.Context) ([]Model, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list Ollama models: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close Ollama model-list response body: %w", closeErr))
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Ollama returned %s", resp.Status)
+		return nil, fmt.Errorf("ollama returned %s", resp.Status)
 	}
 	var result tagsResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -114,7 +123,7 @@ func (c *Client) ListModels(ctx context.Context) ([]Model, error) {
 	return result.Models, nil
 }
 
-func (c *Client) Chat(ctx context.Context, model string, messages []Message, tools []Tool, think bool) (Message, error) {
+func (c *Client) Chat(ctx context.Context, model string, messages []Message, tools []Tool, think bool) (message Message, err error) {
 	payload := chatRequest{
 		Model:     model,
 		Messages:  messages,
@@ -137,17 +146,21 @@ func (c *Client) Chat(ctx context.Context, model string, messages []Message, too
 	if err != nil {
 		return Message{}, fmt.Errorf("send chat request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close Ollama chat response body: %w", closeErr))
+		}
+	}()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return Message{}, fmt.Errorf("Ollama returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return Message{}, fmt.Errorf("ollama returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
 	}
 	var result chatResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return Message{}, fmt.Errorf("decode chat response: %w", err)
 	}
 	if result.Error != "" {
-		return Message{}, fmt.Errorf("Ollama: %s", result.Error)
+		return Message{}, fmt.Errorf("ollama: %s", result.Error)
 	}
 	return result.Message, nil
 }

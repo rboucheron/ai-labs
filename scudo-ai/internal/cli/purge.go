@@ -77,30 +77,46 @@ func runPurge(ctx context.Context, args []string) error {
 		}
 	}
 
-	ui.Section(os.Stdout, "scudo-ai cleanup")
+	if err := ui.Section(os.Stdout, "scudo-ai cleanup"); err != nil {
+		return fmt.Errorf("write cleanup heading: %w", err)
+	}
 	if *runtime {
-		fmt.Fprintf(os.Stdout, "  %s Unload %d running model(s) and release Ollama runtime/KV cache memory\n", ui.Warning(os.Stdout, "•"), len(running))
+		if _, err := fmt.Fprintf(os.Stdout, "  %s Unload %d running model(s) and release Ollama runtime/KV cache memory\n", ui.Warning(os.Stdout, "•"), len(running)); err != nil {
+			return fmt.Errorf("write runtime cleanup plan: %w", err)
+		}
 	}
 	if *models {
-		fmt.Fprintf(os.Stdout, "  %s Remove %d Ollama model(s) from %s\n", ui.Warning(os.Stdout, "•"), len(installed), config.Load().Host)
+		if _, err := fmt.Fprintf(os.Stdout, "  %s Remove %d Ollama model(s) from %s\n", ui.Warning(os.Stdout, "•"), len(installed), config.Load().Host); err != nil {
+			return fmt.Errorf("write model cleanup plan: %w", err)
+		}
 		for _, model := range installed {
-			fmt.Fprintf(os.Stdout, "      - %s\n", model.Name)
+			if _, err := fmt.Fprintf(os.Stdout, "      - %s\n", model.Name); err != nil {
+				return fmt.Errorf("write model cleanup plan: %w", err)
+			}
 		}
 	}
 	if *configFiles {
 		for _, dir := range configDirs {
-			fmt.Fprintf(os.Stdout, "  %s %s\n", ui.Warning(os.Stdout, "•"), dir)
+			if _, err := fmt.Fprintf(os.Stdout, "  %s %s\n", ui.Warning(os.Stdout, "•"), dir); err != nil {
+				return fmt.Errorf("write configuration cleanup plan: %w", err)
+			}
 		}
 	}
 	if *cache {
 		for _, dir := range cacheDirs {
-			fmt.Fprintf(os.Stdout, "  %s %s\n", ui.Warning(os.Stdout, "•"), dir)
+			if _, err := fmt.Fprintf(os.Stdout, "  %s %s\n", ui.Warning(os.Stdout, "•"), dir); err != nil {
+				return fmt.Errorf("write cache cleanup plan: %w", err)
+			}
 		}
 	}
-	fmt.Fprintf(os.Stdout, "\n%s\n", ui.Muted(os.Stdout, "Ollama stays running. Runtime unloading releases model memory; model files are only removed with --models. Shared Ollama files, logs, other applications' data, and project workspaces are not touched."))
+	if _, err := fmt.Fprintf(os.Stdout, "\n%s\n", ui.Muted(os.Stdout, "Ollama stays running. Runtime unloading releases model memory; model files are only removed with --models. Shared Ollama files, logs, other applications' data, and project workspaces are not touched.")); err != nil {
+		return fmt.Errorf("write cleanup warning: %w", err)
+	}
 
 	if *dryRun {
-		fmt.Fprintf(os.Stdout, "%s\n", ui.Success(os.Stdout, "Dry run: nothing was changed."))
+		if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Success(os.Stdout, "Dry run: nothing was changed.")); err != nil {
+			return fmt.Errorf("write dry-run status: %w", err)
+		}
 		return nil
 	}
 	if !isTerminal(os.Stdin) {
@@ -108,19 +124,25 @@ func runPurge(ctx context.Context, args []string) error {
 	}
 
 	reader := bufio.NewReader(os.Stdin)
-	ui.Prompt(os.Stdout, "Type PURGE to confirm these destructive operations ›")
+	if err := ui.Prompt(os.Stdout, "Type PURGE to confirm these destructive operations ›"); err != nil {
+		return fmt.Errorf("write cleanup prompt: %w", err)
+	}
 	confirmation, err := reader.ReadString('\n')
 	if err != nil && confirmation == "" {
 		return fmt.Errorf("read confirmation: %w", err)
 	}
 	if strings.TrimSpace(confirmation) != "PURGE" {
-		fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Cleanup cancelled."))
+		if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Muted(os.Stdout, "Cleanup cancelled.")); err != nil {
+			return fmt.Errorf("write cleanup cancellation: %w", err)
+		}
 		return nil
 	}
 
 	if *runtime {
 		for _, model := range running {
-			fmt.Fprintf(os.Stdout, "Unloading Ollama model %s...\n", model.Name)
+			if _, err := fmt.Fprintf(os.Stdout, "Unloading Ollama model %s...\n", model.Name); err != nil {
+				return fmt.Errorf("write model unload status: %w", err)
+			}
 			if err := client.UnloadModel(ctx, model.Name); err != nil {
 				return fmt.Errorf("unload model %q: %w", model.Name, err)
 			}
@@ -128,7 +150,9 @@ func runPurge(ctx context.Context, args []string) error {
 	}
 	if *models {
 		for _, model := range installed {
-			fmt.Fprintf(os.Stdout, "Removing Ollama model %s...\n", model.Name)
+			if _, err := fmt.Fprintf(os.Stdout, "Removing Ollama model %s...\n", model.Name); err != nil {
+				return fmt.Errorf("write model removal status: %w", err)
+			}
 			if err := client.DeleteModel(ctx, model.Name); err != nil {
 				return fmt.Errorf("remove model %q: %w", model.Name, err)
 			}
@@ -148,7 +172,9 @@ func runPurge(ctx context.Context, args []string) error {
 			}
 		}
 	}
-	fmt.Fprintf(os.Stdout, "%s\n", ui.Success(os.Stdout, "Cleanup completed."))
+	if _, err := fmt.Fprintf(os.Stdout, "%s\n", ui.Success(os.Stdout, "Cleanup completed.")); err != nil {
+		return fmt.Errorf("write cleanup completion: %w", err)
+	}
 	return nil
 }
 
