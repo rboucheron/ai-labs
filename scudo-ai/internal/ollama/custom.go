@@ -9,30 +9,27 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
-	"path"
-	"regexp"
 	"strings"
 )
 
 type createRequest struct {
-	Model string `json:"model"`
-	Files map[string]string `json:"files"`
-	Stream bool `json:"stream"`
+	Model  string            `json:"model"`
+	Files  map[string]string `json:"files"`
+	Stream bool              `json:"stream"`
 }
 
 type createProgress struct {
 	Status string `json:"status"`
-	Error string `json:"error,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 type progressWriter struct {
-	writer io.Writer
+	writer    io.Writer
 	completed int64
-	total int64
-	status string
-	progress func(PullProgress)
+	total     int64
+	status    string
+	progress  func(PullProgress)
 }
 
 func (w *progressWriter) Write(data []byte) (int, error) {
@@ -45,11 +42,11 @@ func (w *progressWriter) Write(data []byte) (int, error) {
 }
 
 type progressReader struct {
-	reader io.Reader
+	reader    io.Reader
 	completed int64
-	total int64
-	status string
-	progress func(PullProgress)
+	total     int64
+	status    string
+	progress  func(PullProgress)
 }
 
 func (r *progressReader) Read(data []byte) (int, error) {
@@ -59,60 +56,6 @@ func (r *progressReader) Read(data []byte) (int, error) {
 		r.progress(PullProgress{Status: r.status, Completed: r.completed, Total: r.total})
 	}
 	return n, err
-}
-
-// ValidateModelURL verifies that the URL is a reachable direct GGUF download.
-func (c *Client) ValidateModelURL(ctx context.Context, rawURL string) (string, error) {
-	parsed, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-		return "", fmt.Errorf("enter a valid HTTP or HTTPS URL")
-	}
-	if !strings.EqualFold(path.Ext(parsed.Path), ".gguf") {
-		return "", fmt.Errorf("the URL must point directly to a .gguf model file")
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, parsed.String(), nil)
-	if err != nil {
-		return "", fmt.Errorf("prepare model URL check: %w", err)
-	}
-	resp, err := c.httpClient.Do(req)
-	if err == nil {
-		status := resp.StatusCode
-		resp.Body.Close()
-		if status == http.StatusNotFound || status == http.StatusGone {
-			return "", fmt.Errorf("model URL returned %s; the file cannot be downloaded", resp.Status)
-		}
-	}
-
-	req, err = http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
-	if err != nil {
-		return "", fmt.Errorf("prepare model download check: %w", err)
-	}
-	req.Header.Set("Range", "bytes=0-0")
-	resp, err = c.httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("cannot access model URL: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("model URL returned %s; the file cannot be downloaded", resp.Status)
-	}
-	read, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
-	if err != nil || read == 0 {
-		return "", fmt.Errorf("model URL did not provide a readable file")
-	}
-	return customModelName(parsed.Path), nil
-}
-
-func customModelName(filePath string) string {
-	name := strings.TrimSuffix(path.Base(filePath), path.Ext(filePath))
-	name = strings.ToLower(name)
-	name = regexp.MustCompile(`[^a-z0-9._-]+`).ReplaceAllString(name, "-")
-	name = strings.Trim(name, ".-_")
-	if name == "" {
-		name = "imported-model"
-	}
-	return "custom-" + name
 }
 
 // CreateModelFromURL downloads a GGUF, uploads it to Ollama's blob store,
@@ -185,8 +128,8 @@ func (c *Client) CreateModelFromURL(ctx context.Context, name, modelURL string, 
 	}
 
 	payload, err := json.Marshal(createRequest{
-		Model: name,
-		Files: map[string]string{"model.gguf": digest},
+		Model:  name,
+		Files:  map[string]string{"model.gguf": digest},
 		Stream: true,
 	})
 	if err != nil {
