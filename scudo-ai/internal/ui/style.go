@@ -1,12 +1,8 @@
 package ui
 
 import (
-	"fmt"
 	"io"
 	"os"
-	"strings"
-	"sync"
-	"time"
 )
 
 const (
@@ -46,65 +42,3 @@ func Success(w io.Writer, value string) string { return paint(w, green, value) }
 func Warning(w io.Writer, value string) string { return paint(w, yellow, value) }
 func Error(w io.Writer, value string) string   { return paint(w, red, value) }
 func Strong(w io.Writer, value string) string  { return paint(w, bold, value) }
-
-func Banner(w io.Writer, version string) {
-	logo := []string{"  ██████╗", "  ██╔══██╗", "  ██████╔╝", "  ╚═════╝"}
-	fmt.Fprintf(w, "%s  %s\n", logo[0], Strong(w, "scudo-ai"))
-	fmt.Fprintf(w, "%s  %s\n", logo[1], Muted(w, "local ai toolkit · v"+version))
-	for _, line := range logo[2:] {
-		fmt.Fprintln(w, line)
-	}
-	fmt.Fprintln(w)
-}
-
-func Section(w io.Writer, title string) {
-	fmt.Fprintf(w, "\n%s\n", Strong(w, Accent(w, title)))
-}
-
-func Prompt(w io.Writer, label string) {
-	fmt.Fprintf(w, "\n%s ", paint(w, cyan+bold, label))
-}
-
-func Progress(w io.Writer, status string, percent float64) {
-	if percent < 0 {
-		percent = 0
-	}
-	if percent > 100 {
-		percent = 100
-	}
-	const width = 24
-	filled := int(percent / 100 * width)
-	bar := strings.Repeat("━", filled) + strings.Repeat("─", width-filled)
-	fmt.Fprintf(w, "\r%s %s %5.1f%%", Muted(w, status), paint(w, cyan, bar), percent)
-}
-
-// StartSpinner animates only on an interactive terminal and returns a stop function.
-func StartSpinner(w io.Writer, message string) func() {
-	if !Enabled(w) {
-		return func() {}
-	}
-	stop := make(chan struct{})
-	done := make(chan struct{})
-	var once sync.Once
-	go func() {
-		defer close(done)
-		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-		ticker := time.NewTicker(90 * time.Millisecond)
-		defer ticker.Stop()
-		for i := 0; ; i++ {
-			select {
-			case <-stop:
-				fmt.Fprint(w, "\r\x1b[2K")
-				return
-			case <-ticker.C:
-				fmt.Fprintf(w, "\r%s %s", paint(w, cyan, frames[i%len(frames)]), message)
-			}
-		}
-	}()
-	return func() {
-		once.Do(func() {
-			close(stop)
-			<-done
-		})
-	}
-}
