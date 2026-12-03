@@ -48,7 +48,13 @@ func Error(w io.Writer, value string) string   { return paint(w, red, value) }
 func Strong(w io.Writer, value string) string  { return paint(w, bold, value) }
 
 func Banner(w io.Writer, version string) {
-	fmt.Fprintf(w, "  %s  %s\n\n", Strong(w, "scudo-ai · local ai toolkit"), Muted(w, "v"+version))
+	logo := []string{"  ██████╗", "  ██╔══██╗", "  ██████╔╝", "  ╚═════╝"}
+	fmt.Fprintf(w, "%s  %s\n", logo[0], Strong(w, "scudo-ai"))
+	fmt.Fprintf(w, "%s  %s\n", logo[1], Muted(w, "local ai toolkit · v"+version))
+	for _, line := range logo[2:] {
+		fmt.Fprintln(w, line)
+	}
+	fmt.Fprintln(w)
 }
 
 func Section(w io.Writer, title string) {
