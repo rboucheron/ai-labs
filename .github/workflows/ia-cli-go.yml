@@ -1,0 +1,49 @@
+name: ia-cli Go CI
+
+on:
+  push:
+    paths:
+      - "ia-cli/**"
+      - ".github/workflows/ia-cli-go.yml"
+  pull_request:
+    paths:
+      - "ia-cli/**"
+      - ".github/workflows/ia-cli-go.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ia-cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: ia-cli/go.mod
+      - name: Format Go sources
+        run: gofmt -w .
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.1.6
+      - name: Run tests
+        run: go test ./...
+      - name: Run go vet
+        run: go vet ./...
+      - name: Build
+        run: go build -ldflags="-s -w" -o ia-cli ./cmd/ia-cli
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build local web interface
+        working-directory: ia-cli/web
+        run: |
+          npm install
+          npm run build
