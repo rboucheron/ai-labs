@@ -37,6 +37,7 @@ func newRootCommand() *cobra.Command {
 		newModelsCommand(),
 		newMaxTokensCommand(),
 		newPurgeCommand(),
+		newSetupCommand(),
 		newTicketCommand(),
 		newConfigCommand(),
 		newVersionCommand(),

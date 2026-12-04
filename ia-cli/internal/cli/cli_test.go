@@ -44,6 +44,19 @@ func TestCobraHelpDocumentsChatCommand(t *testing.T) {
 	}
 }
 
+func TestCobraHelpDocumentsClaudeSetup(t *testing.T) {
+	output := captureStdout(t, func() {
+		if err := Run(context.Background(), []string{"setup", "claude", "--help"}); err != nil {
+			t.Fatalf("Run(setup claude --help) error = %v", err)
+		}
+	})
+	for _, expected := range []string{"Download Qwen 3.5 9B", "Claude Code", "local Ollama"} {
+		if !strings.Contains(output, expected) {
+			t.Errorf("setup claude help does not contain %q: %s", expected, output)
+		}
+	}
+}
+
 func TestRunChatRejectsConflictingOrchestratorAndChatOnly(t *testing.T) {
 	err := runChat(context.Background(), []string{"--orchestrator", "--chat-only"})
 	if err == nil || !strings.Contains(err.Error(), "cannot be combined with --chat-only") {

@@ -120,3 +120,35 @@ func TestListRunningModels(t *testing.T) {
 		t.Fatalf("ListRunningModels() = %+v, want one running qwen3.5:4b model", models)
 	}
 }
+
+func TestCreateModelUsesBaseAndParameters(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/create" {
+			t.Errorf("request = %s %s, want POST /api/create", r.Method, r.URL.Path)
+			return
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		parameters, ok := payload["parameters"].(map[string]any)
+		if payload["model"] != "qwen3.5:9b-32k" || payload["from"] != "qwen3.5:9b" || !ok || parameters["num_ctx"] != float64(32768) || payload["stream"] != true {
+			t.Errorf("unexpected create request: %+v", payload)
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = w.Write([]byte("{\"status\":\"creating model layer\"}\n{\"status\":\"success\"}\n"))
+	}))
+	defer server.Close()
+
+	var updates []PullProgress
+	err := New(server.URL).CreateModel(context.Background(), "qwen3.5:9b-32k", "qwen3.5:9b", map[string]any{"num_ctx": 32768}, func(progress PullProgress) {
+		updates = append(updates, progress)
+	})
+	if err != nil {
+		t.Fatalf("CreateModel() error = %v", err)
+	}
+	if len(updates) != 2 || updates[1].Status != "success" {
+		t.Fatalf("CreateModel() progress = %+v, want creating and success updates", updates)
+	}
+}

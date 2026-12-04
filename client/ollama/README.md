@@ -34,4 +34,20 @@ func main() {
 }
 ```
 
+Use `CreateModel` to derive a local profile with model parameters, and
+`PullModel` to download a registry model while receiving streaming progress:
+
+```go
+err := client.CreateModel(
+	context.Background(),
+	"qwen3.5:9b-32k",
+	"qwen3.5:9b",
+	map[string]any{"num_ctx": 32768},
+	nil,
+)
+if err != nil {
+	log.Fatal(err)
+}
+```
+
 Run its tests from this directory with `go test ./...`.

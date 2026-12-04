@@ -11,6 +11,67 @@ import (
 	"strings"
 )
 
+// CreateModel creates or updates an Ollama model using a local base model and
+// the supplied Modelfile parameters.
+func (c *Client) CreateModel(ctx context.Context, name, from string, parameters map[string]any, progress func(PullProgress)) (err error) {
+	name = strings.TrimSpace(name)
+	from = strings.TrimSpace(from)
+	if name == "" || from == "" {
+		return fmt.Errorf("model name and base model cannot be empty")
+	}
+	payload, err := json.Marshal(createRequest{
+		Model:      name,
+		From:       from,
+		Parameters: parameters,
+		Stream:     true,
+	})
+	if err != nil {
+		return fmt.Errorf("encode Ollama model creation request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.host+"/api/create", bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("create Ollama model request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.pullClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("create Ollama model %q: %w", name, err)
+	}
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close Ollama model-creation response body: %w", closeErr))
+		}
+	}()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("ollama returned %s while creating %q: %s", resp.Status, name, strings.TrimSpace(string(body)))
+	}
+
+	decoder := json.NewDecoder(resp.Body)
+	succeeded := false
+	for {
+		var update createProgress
+		if err := decoder.Decode(&update); err != nil {
+			if err == io.EOF {
+				if !succeeded {
+					return fmt.Errorf("ollama ended model creation for %q before reporting success", name)
+				}
+				return nil
+			}
+			return fmt.Errorf("read Ollama model-creation progress: %w", err)
+		}
+		if update.Error != "" {
+			return fmt.Errorf("ollama could not create %q: %s", name, update.Error)
+		}
+		if strings.EqualFold(update.Status, "success") {
+			succeeded = true
+		}
+		if progress != nil {
+			progress(PullProgress{Status: update.Status})
+		}
+	}
+}
+
 // DeleteModel removes a model from the Ollama instance configured for this client.
 func (c *Client) DeleteModel(ctx context.Context, name string) (err error) {
 	name = strings.TrimSpace(name)
