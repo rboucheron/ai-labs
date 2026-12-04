@@ -12,7 +12,30 @@ import (
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/config"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ollama"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ui"
+	"github.com/spf13/cobra"
 )
+
+func newPurgeCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "purge",
+		Short: "Unload models or remove scudo-ai data",
+		Long:  "Preview cleanup with --dry-run. Destructive cleanup requires an interactive terminal and the exact confirmation PURGE.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			args, err := legacyArgs(cmd)
+			if err != nil {
+				return err
+			}
+			return runPurge(cmd.Context(), args)
+		},
+	}
+	cmd.Flags().Bool("models", false, "Remove all models from the configured Ollama instance")
+	cmd.Flags().Bool("runtime", false, "Unload running models and release Ollama runtime memory")
+	cmd.Flags().Bool("config", false, "Remove scudo-ai configuration")
+	cmd.Flags().Bool("cache", false, "Remove scudo-ai cache directories")
+	cmd.Flags().Bool("dry-run", false, "Preview cleanup without deleting anything")
+	return cmd
+}
 
 func runPurge(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("purge", flag.ContinueOnError)

@@ -55,8 +55,8 @@ func TestTicketImportLoadsParentAndOrderedMicroTasks(t *testing.T) {
 		}
 	}()
 
-	if err := runTicket(context.Background(), []string{"import", planPath}); err != nil {
-		t.Fatalf("runTicket(import): %v", err)
+	if err := Run(context.Background(), []string{"ticket", "import", planPath}); err != nil {
+		t.Fatalf("Run(ticket import): %v", err)
 	}
 	store, err := ticketing.Open(root)
 	if err != nil {
@@ -76,10 +76,10 @@ func TestTicketImportLoadsParentAndOrderedMicroTasks(t *testing.T) {
 		tickets[0].MicroTasks[1].Title != "Add tests" {
 		t.Fatalf("imported ticket plan = %+v", tickets)
 	}
-	if err := runTicket(context.Background(), []string{
-		"subtask", "add", tickets[0].ID, "--title", "Document API", "--target-file", "README.md",
+	if err := Run(context.Background(), []string{
+		"ticket", "subtask", "add", tickets[0].ID, "--title", "Document API", "--target-file", "README.md",
 	}); err != nil {
-		t.Fatalf("runTicket(subtask add): %v", err)
+		t.Fatalf("Run(ticket subtask add): %v", err)
 	}
 	ticket, err := store.GetByID(tickets[0].ID)
 	if err != nil {

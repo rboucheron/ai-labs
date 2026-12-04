@@ -26,8 +26,21 @@ func TestRunVersion(t *testing.T) {
 
 func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := Run(context.Background(), []string{"unknown"})
-	if err == nil || !strings.Contains(err.Error(), `unknown command "unknown"`) {
+	if err == nil || !strings.Contains(err.Error(), `unknown command "unknown" for "scudo-ai"`) {
 		t.Fatalf("Run(unknown) error = %v, want unknown-command error", err)
+	}
+}
+
+func TestCobraHelpDocumentsChatCommand(t *testing.T) {
+	output := captureStdout(t, func() {
+		if err := Run(context.Background(), []string{"chat", "--help"}); err != nil {
+			t.Fatalf("Run(chat --help) error = %v", err)
+		}
+	})
+	for _, expected := range []string{"Start a local conversation", "--model", "--chat-only", "--orchestrator", "--skill"} {
+		if !strings.Contains(output, expected) {
+			t.Errorf("chat help does not contain %q: %s", expected, output)
+		}
 	}
 }
 

@@ -21,7 +21,117 @@ import (
 	ticketRunner "github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing/runner"
 	ticketui "github.com/rboucheron/AI-Labs/scudo-ai/internal/ticketing/tui"
 	"github.com/rboucheron/AI-Labs/scudo-ai/internal/ui"
+	"github.com/spf13/cobra"
 )
+
+func newTicketCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "ticket",
+		Short: "Manage the local ticket backlog",
+		Long:  "Initialize, edit, inspect, and execute tickets stored in the local .ticket-ai backlog.",
+		Args:  cobra.NoArgs,
+	}
+	cmd.AddCommand(
+		newTicketInitCommand(),
+		newTicketCreateCommand(),
+		newTicketImportCommand(),
+		newTicketSubtaskCommand(),
+		newTicketEditCommand(),
+		newTicketListCommand(),
+		newTicketRunCommand(),
+		newTicketRunAllCommand(),
+	)
+	return cmd
+}
+
+func ticketSubcommand(usage, short string, args cobra.PositionalArgs, legacyPrefix ...string) *cobra.Command {
+	return &cobra.Command{
+		Use:   usage,
+		Short: short,
+		Args:  args,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			invocationArgs, err := legacyArgs(cmd)
+			if err != nil {
+				return err
+			}
+			return runTicket(cmd.Context(), append(legacyPrefix, invocationArgs...))
+		},
+	}
+}
+
+func newTicketInitCommand() *cobra.Command {
+	return ticketSubcommand("init", "Initialize a local ticket backlog", cobra.NoArgs, "init")
+}
+
+func newTicketCreateCommand() *cobra.Command {
+	return ticketSubcommand("create", "Create a ticket in the interactive editor", cobra.NoArgs, "create")
+}
+
+func newTicketImportCommand() *cobra.Command {
+	return ticketSubcommand("import <plan.json>", "Import a ticket plan from JSON", cobra.ExactArgs(1), "import")
+}
+
+func newTicketSubtaskCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "subtask",
+		Short: "Manage ticket subtasks",
+		Args:  cobra.NoArgs,
+	}
+	add := ticketSubcommand(
+		"add <ticket-id>",
+		"Add a micro-task to a ticket (requires --title)",
+		cobra.ExactArgs(1),
+		"subtask", "add",
+	)
+	add.Flags().String("title", "", "Micro-task title")
+	add.Flags().String("description", "", "Micro-task description")
+	add.Flags().String("criteria", "", "Micro-task acceptance criteria")
+	add.Flags().String("target-file", "", "Primary file to implement")
+	add.Flags().Int("sequence", 0, "Execution order (defaults to the next position)")
+	add.Flags().StringArray("dependency-contract", nil, "Dependency contract (repeatable)")
+	add.Flags().StringArray("skill", nil, "Relevant skill name (repeatable)")
+	cmd.AddCommand(add)
+	return cmd
+}
+
+func newTicketEditCommand() *cobra.Command {
+	return ticketSubcommand("edit <id>", "Edit a ticket in the interactive editor", cobra.ExactArgs(1), "edit")
+}
+
+func newTicketListCommand() *cobra.Command {
+	cmd := ticketSubcommand("list", "Show the interactive ticket backlog", cobra.NoArgs, "list")
+	cmd.Aliases = []string{"backlog"}
+	return cmd
+}
+
+func newTicketRunCommand() *cobra.Command {
+	cmd := ticketSubcommand(
+		"run <ticket-id>",
+		"Execute one ticket with the local agent",
+		cobra.ExactArgs(1),
+		"run",
+	)
+	cmd.Flags().String("model", "", "Ollama model name (defaults to ticket assignment, then scudo-ai config)")
+	cmd.Flags().Duration("timeout", 30*time.Minute, "Maximum execution time (e.g. 45m, 2h)")
+	cmd.Flags().String("on-success", "review", "Ticket status after success: review or done")
+	return cmd
+}
+
+func newTicketRunAllCommand() *cobra.Command {
+	cmd := ticketSubcommand(
+		"run-all",
+		"Execute TODO tickets in priority order",
+		cobra.NoArgs,
+		"run-all",
+	)
+	cmd.Aliases = []string{"night-shift"}
+	cmd.Flags().String("priority", "", "Minimum priority: LOW, MEDIUM, HIGH or CRITICAL")
+	cmd.Flags().Int("limit", 0, "Maximum number of TODO tickets to execute (0 = unlimited)")
+	cmd.Flags().String("model", "", "Default Ollama model for tickets without an assignment")
+	cmd.Flags().Bool("dry-run", false, "Show the execution order without starting the agent")
+	cmd.Flags().Bool("git-branch-per-ticket", false, "Create an isolated Git branch and worktree for every ticket")
+	return cmd
+}
 
 func runTicket(ctx context.Context, args []string) error {
 	if len(args) == 0 {
