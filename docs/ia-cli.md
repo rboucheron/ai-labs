@@ -47,6 +47,17 @@ The catalogue is a curated snapshot of official Ollama Library entries with an e
 
 Models without advertised tool calling can still chat, but ia-cli disables workspace tools for those sessions. You can also force a strict chat-only session with `./ia-cli chat --chat-only`, regardless of the selected model. You can use any other model already installed in Ollama with `./ia-cli chat --model MODEL_NAME`.
 
+## Set up Claude Code with Qwen 3.5 9B
+
+Run `./ia-cli setup claude` to download `qwen3.5:9b`, create the local
+`qwen3.5:9b-32k` profile with `num_ctx` fixed at 32,768, and launch Claude Code
+against the configured Ollama endpoint. The command checks Ollama first and,
+on macOS, requires at least 60% system-wide free memory before downloading and
+checks again before preparing the profile. Press Ctrl+C in the download screen
+to cancel. Claude Code must already be installed and available as `claude` on
+`PATH`; if missing, the model remains downloaded and the command prints install
+instructions.
+
 ## Build
 
 From the repository root, the Invoke tasks can run these commands:
@@ -80,6 +91,7 @@ The CLI is built with Cobra. Run `./ia-cli --help` for the command list or
 ./ia-cli chat --chat-only
 ./ia-cli chat --orchestrator --workspace .
 ./ia-cli chat --skill playwright
+./ia-cli setup claude
 ./ia-cli web
 ./ia-cli web --addr 127.0.0.1:8080 --workspace .
 ./ia-cli config
@@ -93,6 +105,7 @@ The CLI is built with Cobra. Run `./ia-cli --help` for the command list or
 | `chat` | Start an interactive coding and QA chat. Options: `--model`, `--think`, `--workspace`, `--chat-only`, `--orchestrator`, and `--skill`. |
 | `web` | Start the local web interface. Options: `--model`, `--think`, `--workspace`, `--addr`, and `--web-dir`. |
 | `models` | Select or import an Ollama model; `--list` prints the available catalogue. |
+| `setup claude` | Download Qwen 3.5 9B, create a 32k-context local Ollama profile, and launch Claude Code. |
 | `max-tokens` | Show the current Ollama context limit or set it with `--set-tokens N`. |
 | `purge` | Unload models and optionally remove model files or ia-cli data. Options: `--runtime`, `--models`, `--config`, `--cache`, and `--dry-run`. |
 | `ticket` | Manage the local backlog with `init`, `create`, `import`, `subtask add`, `edit`, `list`, `run`, and `run-all`. Each subcommand has its own `--help`; `backlog` and `night-shift` are aliases for `list` and `run-all`. |

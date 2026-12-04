@@ -15,9 +15,11 @@ import (
 )
 
 type createRequest struct {
-	Model  string            `json:"model"`
-	Files  map[string]string `json:"files"`
-	Stream bool              `json:"stream"`
+	Model      string            `json:"model"`
+	From       string            `json:"from,omitempty"`
+	Files      map[string]string `json:"files,omitempty"`
+	Parameters map[string]any    `json:"parameters,omitempty"`
+	Stream     bool              `json:"stream"`
 }
 
 type createProgress struct {
