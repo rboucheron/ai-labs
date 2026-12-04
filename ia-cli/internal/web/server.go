@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/tools"
 )
 

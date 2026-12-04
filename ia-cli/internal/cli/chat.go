@@ -6,9 +6,9 @@ import (
 	"flag"
 	"fmt"
 
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/catalog"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/config"
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/skills"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/ticketing"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/tui"

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
+	"github.com/rboucheron/ai-labs/client/ollama"
 )
 
 type Executor struct {

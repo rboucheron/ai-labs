@@ -12,6 +12,8 @@ inv test
 inv build
 ```
 
+`inv test` runs the Go test suites for both `client/ollama` and `ia-cli`.
+
 `inv build` creates the executable at `ia-cli/ia-cli`. Pass `--version` to embed a version; it defaults to `dev`:
 
 ```sh

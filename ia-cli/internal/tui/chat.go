@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/memoryguard"
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/ticketing"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/tools"
 )

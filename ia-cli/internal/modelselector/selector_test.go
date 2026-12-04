@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/catalog"
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
 )
 
 func TestSelectorMovesAndSelectsCurrentEntry(t *testing.T) {

@@ -6,10 +6,13 @@ require (
 	github.com/charmbracelet/bubbles v0.21.0
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/rboucheron/ai-labs/client/ollama v0.0.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
 	modernc.org/sqlite v1.34.5
 )
+
+replace github.com/rboucheron/ai-labs/client/ollama => ../client/ollama
 
 require (
 	github.com/atotto/clipboard v0.1.4 // indirect

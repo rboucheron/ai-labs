@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
+	"github.com/rboucheron/ai-labs/client/ollama"
 )
 
 func TestRunSendsUserMessageAndPrintsReply(t *testing.T) {

@@ -6,6 +6,7 @@ from invoke import Exit, task
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = REPOSITORY_ROOT / "ia-cli"
+OLLAMA_CLIENT_ROOT = REPOSITORY_ROOT / "client" / "ollama"
 BINARY_PATH = PROJECT_ROOT / "ia-cli"
 GITHUB_REPO = "rboucheron/ai-labs"
 TAG_PREFIX = "ia-cli-v"  # Isolates ia-cli releases inside the ai-labs monorepo
@@ -44,6 +45,8 @@ def _get_latest_version(c) -> tuple[int, int, int] | None:
 
 
 def _run_tests(c):
+    with c.cd(str(OLLAMA_CLIENT_ROOT)):
+        c.run("go test ./...")
     with c.cd(str(PROJECT_ROOT)):
         c.run("go test ./...")
 

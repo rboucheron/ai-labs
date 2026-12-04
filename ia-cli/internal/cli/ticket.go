@@ -13,9 +13,9 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/agent"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/config"
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/ticketing"
 	ticketBatch "github.com/rboucheron/ai-labs/ia-cli/internal/ticketing/batch"
 	ticketRunner "github.com/rboucheron/ai-labs/ia-cli/internal/ticketing/runner"
