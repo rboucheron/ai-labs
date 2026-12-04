@@ -1,0 +1,5 @@
+/app
+/node_modules
+.env
+/storage/framework/air
+/storage/framework/air-queue
