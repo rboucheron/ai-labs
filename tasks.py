@@ -5,10 +5,10 @@ from invoke import Exit, task
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent
-PROJECT_ROOT = REPOSITORY_ROOT / "scudo-ai"
-BINARY_PATH = PROJECT_ROOT / "scudo-ai"
-GITHUB_REPO = "rboucheron/AI-Labs"
-TAG_PREFIX = "scudo-ai-v"  # Isolates scudo-ai releases inside the AI-Labs monorepo
+PROJECT_ROOT = REPOSITORY_ROOT / "ia-cli"
+BINARY_PATH = PROJECT_ROOT / "ia-cli"
+GITHUB_REPO = "rboucheron/ai-labs"
+TAG_PREFIX = "ia-cli-v"  # Isolates ia-cli releases inside the ai-labs monorepo
 
 
 def _build_binary(c, version: str | None = None):
@@ -21,10 +21,10 @@ def _build_binary(c, version: str | None = None):
         )
 
     ldflags = shlex.quote(
-        f"-X=github.com/rboucheron/AI-Labs/scudo-ai/internal/cli.version={version}"
+        f"-X=github.com/rboucheron/ai-labs/ia-cli/internal/cli.version={version}"
     )
     with c.cd(str(PROJECT_ROOT)):
-        c.run(f"go build -ldflags={ldflags} -o scudo-ai ./cmd/scudo-ai")
+        c.run(f"go build -ldflags={ldflags} -o ia-cli ./cmd/ia-cli")
 
 
 def _get_latest_version(c) -> tuple[int, int, int] | None:
@@ -50,7 +50,7 @@ def _run_tests(c):
 
 @task
 def test(c):
-    """Run the Go test suite for scudo-ai."""
+    """Run the Go test suite for ia-cli."""
     _run_tests(c)
 
 
@@ -62,7 +62,7 @@ def build(c, version="dev"):
 
 @task(help={"args": "Arguments to pass to the binary (e.g. 'chat')."})
 def run(c, args=""):
-    """Run the scudo-ai binary if it exists."""
+    """Run the ia-cli binary if it exists."""
     if not BINARY_PATH.is_file():
         raise Exit(
             f"Error: binary '{BINARY_PATH}' does not exist. "
@@ -88,7 +88,7 @@ def run_web_server(c):
     },
 )
 def release(c, version, notes="", dry_run=False):
-    """Test, build, and publish a new GitHub release for scudo-ai."""
+    """Test, build, and publish a new GitHub release for ia-cli."""
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise Exit("Error: release version must use the format '1.2.3'.", code=1)
 
@@ -118,14 +118,14 @@ def release(c, version, notes="", dry_run=False):
         return
 
     with c.cd(str(REPOSITORY_ROOT)):
-        c.run(f'git tag -a "{tag_name}" -m "Release scudo-ai {version}"')
+        c.run(f'git tag -a "{tag_name}" -m "Release ia-cli {version}"')
         c.run(f'git push origin "{tag_name}"')
 
         notes_flag = f'--notes "{notes}"' if notes else "--generate-notes"
         c.run(
             f'gh release create "{tag_name}" "{BINARY_PATH}" '
             f'--repo "{GITHUB_REPO}" '
-            f'--title "scudo-ai v{version}" '
+            f'--title "ia-cli v{version}" '
             f'{notes_flag}'
         )
 
