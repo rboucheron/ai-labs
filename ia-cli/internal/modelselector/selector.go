@@ -6,8 +6,8 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/catalog"
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
 )
 
 var (

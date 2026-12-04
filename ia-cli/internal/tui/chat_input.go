@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
+	"github.com/rboucheron/ai-labs/client/ollama"
 )
 
 func (m *chatModel) insertRunes(r []rune) {

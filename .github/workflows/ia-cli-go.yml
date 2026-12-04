@@ -4,10 +4,14 @@ on:
   push:
     paths:
       - "ia-cli/**"
+      - "client/ollama/**"
+      - "go.work"
       - ".github/workflows/ia-cli-go.yml"
   pull_request:
     paths:
       - "ia-cli/**"
+      - "client/ollama/**"
+      - "go.work"
       - ".github/workflows/ia-cli-go.yml"
 
 permissions:
@@ -24,8 +28,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
-          cache-dependency-path: ia-cli/go.mod
+          cache-dependency-path: |
+            ia-cli/go.mod
+            client/ollama/go.mod
       - name: Format Go sources
+        run: gofmt -w .
+      - name: Format Ollama client sources
+        working-directory: client/ollama
         run: gofmt -w .
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v8
@@ -37,6 +46,12 @@ jobs:
         run: go vet ./...
       - name: Build
         run: go build -ldflags="-s -w" -o ia-cli ./cmd/ia-cli
+      - name: Test Ollama client
+        working-directory: client/ollama
+        run: go test ./...
+      - name: Vet Ollama client
+        working-directory: client/ollama
+        run: go vet ./...
 
       - uses: actions/setup-node@v4
         with:

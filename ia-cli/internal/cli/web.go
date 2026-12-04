@@ -8,10 +8,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/catalog"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/config"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/memoryguard"
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/ui"
 	webui "github.com/rboucheron/ai-labs/ia-cli/internal/web"
 	"github.com/spf13/cobra"

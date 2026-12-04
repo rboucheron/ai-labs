@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/tools"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/ui"
 )

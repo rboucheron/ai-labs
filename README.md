@@ -5,3 +5,4 @@ ai-labs is a personal collection of tools and experiments focused on artificial 
 
 * [Invoke Tasks (`docs/invok.md`)](docs/invok.md) — Setup and usage for `inv test`, `inv build`, and `inv run`.
 * [ia-cli (`docs/ia-cli.md`)](docs/ia-cli.md) — CLI architecture, configuration, and available commands.
+* [Ollama Go client (`client/ollama/README.md`)](client/ollama/README.md) — Reusable client module for Ollama's HTTP API.

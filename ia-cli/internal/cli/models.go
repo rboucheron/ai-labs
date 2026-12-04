@@ -8,10 +8,10 @@ import (
 	"os"
 	"strings"
 
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/catalog"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/config"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/modelselector"
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/ui"
 	"github.com/spf13/cobra"
 )

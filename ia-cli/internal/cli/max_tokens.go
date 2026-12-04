@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/ui"
 	"github.com/spf13/cobra"
 )

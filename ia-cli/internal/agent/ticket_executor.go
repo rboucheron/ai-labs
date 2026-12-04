@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rboucheron/ai-labs/client/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/catalog"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/memoryguard"
-	"github.com/rboucheron/ai-labs/ia-cli/internal/ollama"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/ticketing/runner"
 	"github.com/rboucheron/ai-labs/ia-cli/internal/tools"
 )
