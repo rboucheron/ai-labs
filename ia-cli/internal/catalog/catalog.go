@@ -11,6 +11,7 @@ type Model struct {
 }
 
 var models = []Model{
+	{Name: "qwen2.5-coder:7b", Publisher: "Alibaba", Description: "Code-specific model for code generation, reasoning, and bug fixing.", Capabilities: "Text, tools", ChatCompatible: true, SupportsTools: true},
 	{Name: "qwen3.5:4b", Publisher: "Alibaba", Description: "Multilingual reasoning and coding with image input.", Capabilities: "Text, vision, tools, thinking", ChatCompatible: true, SupportsTools: true},
 	{Name: "qwen3:4b", Publisher: "Alibaba", Description: "Compact reasoning, coding, and multilingual chat.", Capabilities: "Text, tools, thinking", ChatCompatible: true, SupportsTools: true},
 	{Name: "qwen3-vl:4b", Publisher: "Alibaba", Description: "Vision-language model for screenshots, images, and agent workflows.", Capabilities: "Text, vision, tools, thinking", ChatCompatible: true, SupportsTools: true},
