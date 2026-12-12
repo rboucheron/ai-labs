@@ -2,13 +2,12 @@
 
 ia-cli is a lightweight Go CLI for working with local language models through [Ollama](https://ollama.com). It provides a conversational coding and QA assistant with workspace-aware tools and explicit approval for file writes and shell commands.
 
-The CLI uses Cobra, and the backend is written in Go. The optional local web interface uses Preact and Vite.
+The CLI uses Cobra and is written in Go.
 
 ## Requirements
 
 - Go 1.24 or later
 - Ollama installed and running
-- Node.js and npm (only to build the optional web interface)
 
 ## Choose a 4B model
 
@@ -92,8 +91,6 @@ The CLI is built with Cobra. Run `./ia-cli --help` for the command list or
 ./ia-cli chat --orchestrator --workspace .
 ./ia-cli chat --skill playwright
 ./ia-cli setup claude
-./ia-cli web
-./ia-cli web --addr 127.0.0.1:8080 --workspace .
 ./ia-cli config
 ./ia-cli version
 ```
@@ -103,7 +100,6 @@ The CLI is built with Cobra. Run `./ia-cli --help` for the command list or
 | Command | Description |
 | --- | --- |
 | `chat` | Start an interactive coding and QA chat. Options: `--model`, `--think`, `--workspace`, `--chat-only`, `--orchestrator`, and `--skill`. |
-| `web` | Start the local web interface. Options: `--model`, `--think`, `--workspace`, `--addr`, and `--web-dir`. |
 | `models` | Select or import an Ollama model; `--list` prints the available catalogue. |
 | `setup claude` | Download Qwen 3.5 9B, create a 32k-context local Ollama profile, and launch Claude Code. |
 | `max-tokens` | Show the current Ollama context limit or set it with `--set-tokens N`. |
@@ -114,42 +110,14 @@ The CLI is built with Cobra. Run `./ia-cli --help` for the command list or
 
 `./ia-cli completion --help` documents Cobra's shell-completion generator.
 
-## Local web interface
-
-ia-cli can expose the same local Ollama agent through a lightweight Preact chat interface. The Go server serves the built frontend and provides the chat API; no Node.js server is needed at runtime.
-
-Build the interface once from the `ia-cli` directory:
-
-```sh
-cd web
-npm install
-npm run build
-cd ..
-```
-
-Then start ia-cli from the `ia-cli` directory:
-
-```sh
-./ia-cli web
-```
-
-Open [http://127.0.0.1:4173](http://127.0.0.1:4173). The default workspace is the current directory. Use `--workspace PATH` to select another workspace, `--model NAME` to override the configured model, `--think` to enable thinking mode, `--addr HOST:PORT` to change the listening address, or `--web-dir PATH` to select another built frontend directory.
-
-The web interface follows the Foliode chat layout: a centered conversation, restrained message styling, suggestion prompts, a compact composer, and clear loading states. It is built with Preact and has no UI framework dependency.
-
-File writes and shell commands pause the assistant and display an approval card in the conversation. The action only runs after you approve it. Rejecting an action returns a cancellation result to the model. The web server accepts loopback requests only, even if a non-loopback listen address is configured. Conversation history stays in memory and is cleared when the server stops or when you start a new conversation.
-
-The browser interface is local-only. It does not expose a public endpoint and does not add authentication because it is restricted to the local machine. Do not change the loopback protection if you do not understand the security implications.
-
 ## Configuration
 
 | Variable | Description | Default |
 | --- | --- | --- |
 | `IA_CLI_MODEL` | Default model override | Saved model or `qwen3.5:4b` |
 | `OLLAMA_HOST` | Ollama API base URL | `http://127.0.0.1:11434` |
-| `IA_CLI_WEB_DIR` | Optional path to built web assets | `web/dist` |
 
-The selected default model is stored in `~/.config/ia-cli/config.json`. The `IA_CLI_MODEL` environment variable takes precedence over the saved value. Existing `~/.config/qcode` settings and `QCODE_MODEL`/`QCODE_WEB_DIR` variables remain supported for compatibility.
+The selected default model is stored in `~/.config/ia-cli/config.json`. The `IA_CLI_MODEL` environment variable takes precedence over the saved value. Existing `~/.config/qcode` settings and the `QCODE_MODEL` variable remain supported for compatibility.
 
 ## Terminal experience
 
@@ -192,7 +160,7 @@ Workspace tools apply a deny-by-default policy before asking for approval:
 - Git is restricted to inspection subcommands. Remote operations and repository mutations such as `push`, `reset`, `clean`, `checkout`, `switch`, `restore`, `config`, `remote`, `rebase`, `gc` and branch/tag creation or deletion are blocked. Go is limited to `test`, `vet`, `build`, `list`, `version` and `env` (environment mutation and custom execution hooks are blocked). Package managers are limited to `run`, `test`, `build`, `list`, `ls` and `version`; install, network, publish and arbitrary execution subcommands are rejected. Project scripts and tests can still execute code, so they remain high-risk and require approval.
 - Recursive scans of hidden/ignored files are rejected. `find` is not included in the executable allowlist.
 
-Every file write and every permitted command still requires explicit approval. The CLI, TUI and web interface display the operation, exact command or target, workspace, risk level and reason before the user can approve it. A rejected or policy-blocked action is returned to the model as a failure.
+Every file write and every permitted command still requires explicit approval. The CLI and TUI display the operation, exact command or target, workspace, risk level and reason before the user can approve it. A rejected or policy-blocked action is returned to the model as a failure.
 
 **Important limitation:** this is an application-level command policy, not an operating-system sandbox. Approved commands such as `go test`, `npm run` or `make` can execute project-defined code with the permissions of the current macOS user. Review the exact command and only use trusted workspaces. For stronger isolation, run ia-cli inside a dedicated macOS account or an OS-level sandbox/container with restricted filesystem and network access.
 
