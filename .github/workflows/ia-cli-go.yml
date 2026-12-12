@@ -52,13 +52,3 @@ jobs:
       - name: Vet Ollama client
         working-directory: client/ollama
         run: go vet ./...
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Build local web interface
-        working-directory: ia-cli/web
-        run: |
-          npm install
-          npm run build

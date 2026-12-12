@@ -2,10 +2,7 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -28,6 +25,13 @@ func TestRunRejectsUnknownCommand(t *testing.T) {
 	err := Run(context.Background(), []string{"unknown"})
 	if err == nil || !strings.Contains(err.Error(), `unknown command "unknown" for "ia-cli"`) {
 		t.Fatalf("Run(unknown) error = %v, want unknown-command error", err)
+	}
+}
+
+func TestRunRejectsRemovedWebCommand(t *testing.T) {
+	err := Run(context.Background(), []string{"web"})
+	if err == nil || !strings.Contains(err.Error(), `unknown command "web" for "ia-cli"`) {
+		t.Fatalf("Run(web) error = %v, want unknown-command error", err)
 	}
 }
 
@@ -61,40 +65,6 @@ func TestRunChatRejectsConflictingOrchestratorAndChatOnly(t *testing.T) {
 	err := runChat(context.Background(), []string{"--orchestrator", "--chat-only"})
 	if err == nil || !strings.Contains(err.Error(), "cannot be combined with --chat-only") {
 		t.Fatalf("runChat() error = %v, want incompatible-mode error", err)
-	}
-}
-
-func TestEnsureModelMatchesLatestTag(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/tags" {
-			t.Errorf("path = %q, want /api/tags", r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"models": []ollama.Model{{Name: "test-model:latest", Size: 42}},
-		})
-	}))
-	defer server.Close()
-
-	model, err := ensureModel(context.Background(), ollama.New(server.URL), "test-model")
-	if err != nil {
-		t.Fatalf("ensureModel() error = %v", err)
-	}
-	if model.Name != "test-model:latest" || model.Size != 42 {
-		t.Fatalf("ensureModel() = %+v, want installed latest model", model)
-	}
-}
-
-func TestEnsureModelReportsMissingModel(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"models":[]}`))
-	}))
-	defer server.Close()
-
-	_, err := ensureModel(context.Background(), ollama.New(server.URL), "missing")
-	if err == nil || !strings.Contains(err.Error(), `model "missing" is not installed`) {
-		t.Fatalf("ensureModel() error = %v, want missing-model error", err)
 	}
 }
 

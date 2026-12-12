@@ -33,7 +33,6 @@ func newRootCommand() *cobra.Command {
 	}
 	root.AddCommand(
 		newChatCommand(),
-		newWebCommand(),
 		newModelsCommand(),
 		newMaxTokensCommand(),
 		newPurgeCommand(),
