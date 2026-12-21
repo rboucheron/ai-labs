@@ -1,0 +1,35 @@
+site_name: "Évaluer l’IA générative — Guide critique"
+site_description: "Dossier scientifique du mémoire de master : dix études et leurs controverses."
+site_url: https://rboucheron.github.io/ai-labs/
+docs_dir: docs/memoire
+site_dir: site/memoire
+use_directory_urls: true
+theme:
+  name: material
+  language: fr
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - toc.follow
+    - content.code.copy
+  font:
+    text: Plus Jakarta Sans
+    code: Geist Mono
+  palette:
+    - scheme: default
+      primary: custom
+      accent: amber
+extra_css:
+  - assets/custom.css
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+nav:
+  - Dossier: index.md

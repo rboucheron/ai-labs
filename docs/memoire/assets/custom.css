@@ -1,0 +1,12 @@
+@import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap');
+:root{--md-text-font:"Plus Jakarta Sans";--md-code-font:"Geist Mono";--brief-bg:#faf9f5;--brief-ink:#17181a;--brief-muted:#56585c;--brief-blue:#1f4e5f;--brief-gold:#f2b705;--brief-line:#dedad0}
+[data-md-color-scheme="default"]{--md-default-bg-color:var(--brief-bg);--md-default-fg-color:var(--brief-ink);--md-primary-fg-color:var(--brief-ink);--md-accent-fg-color:var(--brief-blue)}
+.md-typeset h1,.md-typeset h2,.md-typeset h3,.md-typeset h4{font-family:"Source Serif 4",Georgia,serif;color:var(--brief-ink);letter-spacing:-.02em}
+.md-typeset h1{font-size:clamp(2.1rem,1.5rem + 2.5vw,3.4rem);line-height:1.1}
+.md-typeset h2{border-bottom:1.5px solid var(--brief-ink);padding-bottom:.45rem;margin-top:2.5rem}
+.md-typeset p,.md-typeset li{line-height:1.7}
+.md-typeset blockquote{border-left-color:var(--brief-gold);color:var(--brief-muted)}
+.md-typeset table:not([class]) th{background:#f1efe8;color:var(--brief-ink)}
+.md-typeset table:not([class]){border:1px solid var(--brief-line);display:table}
+.md-typeset img{border:1px solid var(--brief-line);border-radius:4px;background:white}
+.md-header{background:var(--brief-ink)}.md-tabs{background:var(--brief-blue)}
